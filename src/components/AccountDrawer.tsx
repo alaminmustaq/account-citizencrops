@@ -182,7 +182,7 @@ export function AccountDrawer({
   const canCreate = can("accounts.create");
   const canEdit = can("accounts.edit");
   const canDeactivate = can("accounts.deactivate");
-  const canDeletePerm = can("accounts.delete");
+  const canDeletePerm = me.user.is_super_admin;
   const canAssignBranches = can("accounts.assign_branches");
 
   // Head office is the default base office; only show Branches when permitted and branch offices exist
@@ -794,20 +794,13 @@ export function AccountDrawer({
     }
   }
 
-  const isBranchOfficeAccount = Boolean(account?.office && account.office.is_head_office === false);
-  const isHeadOfficeUser = Boolean(
-    me.user.is_super_admin ||
-      me.roles.includes("Org Admin") ||
-      me.offices.some((o) => o.is_head_office && (o.id === me.office_id || !me.office_id)),
-  );
-
   const canDelete =
     !creating &&
     canDeletePerm &&
     account &&
     !account.has_activity &&
     account.level > 1 &&
-    (isBranchOfficeAccount ? isHeadOfficeUser : (me.user.is_super_admin || !account.has_children));
+    !account.has_children;
 
   const dirtyExistingCount = existingRows.filter(isExistingRowDirty).length;
   const filledDraftCount = childDrafts.length;
@@ -1144,7 +1137,7 @@ export function AccountDrawer({
                           </td>
                           {(canDeletePerm || (canAddNewChildren && childDrafts.length > 0)) && (
                             <td className="px-2 py-1.5 text-right whitespace-nowrap">
-                              {canDeletePerm && (
+                              {canDeletePerm && !row.hasChildren && (
                                 <button
                                   type="button"
                                   className="rounded p-1 text-gray-400 hover:bg-red-50 hover:text-red-600"
