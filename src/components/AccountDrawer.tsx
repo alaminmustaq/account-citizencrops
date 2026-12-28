@@ -807,7 +807,7 @@ export function AccountDrawer({
     account &&
     !account.has_activity &&
     account.level > 1 &&
-    (isBranchOfficeAccount ? isHeadOfficeUser : !account.has_children);
+    (isBranchOfficeAccount ? isHeadOfficeUser : (me.user.is_super_admin || !account.has_children));
 
   const dirtyExistingCount = existingRows.filter(isExistingRowDirty).length;
   const filledDraftCount = childDrafts.length;
