@@ -5,6 +5,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, onApiEvent } from "./api";
 import type { Branding, Me } from "./types";
+import { ClientI18nProvider } from "./i18n";
 import { ToastProvider } from "@/components/ui";
 
 export function Providers({ children }: { children: ReactNode }) {
@@ -22,7 +23,9 @@ export function Providers({ children }: { children: ReactNode }) {
   );
   return (
     <QueryClientProvider client={client}>
-      <ToastProvider>{children}</ToastProvider>
+      <ClientI18nProvider>
+        <ToastProvider>{children}</ToastProvider>
+      </ClientI18nProvider>
     </QueryClientProvider>
   );
 }

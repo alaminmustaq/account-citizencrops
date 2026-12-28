@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronsDownUp, ChevronsUpDown, FileText, Plus, Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { AccountTree, buildIndex, parentIds } from "@/components/AccountTree";
 import { AccountDrawer } from "@/components/AccountDrawer";
 import { ErrorBox, PageHeader, Spinner } from "@/components/ui";
@@ -18,7 +18,7 @@ export default function ChartOfAccountsPage() {
   const [mode, setMode] = useState<Mode>(null);
   const index = useMemo(() => buildIndex(accounts.data ?? []), [accounts.data]);
 
-  const canManage = can("accounts.manage");
+  const canCreate = can("accounts.create");
 
   const toggle = (id: number) =>
     setExpanded((s) => {
@@ -27,6 +27,14 @@ export default function ChartOfAccountsPage() {
       else next.add(id);
       return next;
     });
+
+  const expandIds = useCallback((ids: number[]) => {
+    setExpanded((s) => {
+      const next = new Set(s);
+      ids.forEach((id) => next.add(id));
+      return next;
+    });
+  }, []);
 
   const counts = useMemo(() => {
     const list = accounts.data ?? [];
@@ -39,7 +47,7 @@ export default function ChartOfAccountsPage() {
         title="Chart of Accounts"
         description="Click an account to see or edit it. New accounts get their code from the control account you choose."
         actions={
-          canManage && (
+          canCreate && (
             <button className="btn btn-primary" onClick={() => setMode({ kind: "create" })}>
               <Plus size={16} /> New
             </button>
@@ -82,20 +90,21 @@ export default function ChartOfAccountsPage() {
               search={search}
               selectedId={mode?.kind === "edit" ? mode.id : null}
               onSelect={(a) => setMode({ kind: "edit", id: a.id })}
-              renderExtra={(a) =>
-                canManage && !a.is_posting && a.status === "active" && a.level < 5 ? (
-                  <button
-                    className="rounded p-1 text-gray-400 opacity-0 hover:bg-brand-50 hover:text-brand-700 focus:opacity-100 group-hover:opacity-100"
-                    onClick={() => setMode({ kind: "create", parentId: a.id })}
-                    title={`Add account under ${a.title}`}
-                    aria-label={`Add account under ${a.title}`}
-                  >
-                    <Plus size={15} />
-                  </button>
-                ) : (
+              renderExtra={(a) => (
+                <div className="flex items-center gap-1.5">
+                  {canCreate && !a.is_posting && a.status === "active" && a.level < 5 && (
+                    <button
+                      className="rounded p-1 text-gray-400 opacity-0 hover:bg-brand-50 hover:text-brand-700 focus:opacity-100 group-hover:opacity-100"
+                      onClick={() => setMode({ kind: "create", parentId: a.id })}
+                      title={`Add account under ${a.title}`}
+                      aria-label={`Add account under ${a.title}`}
+                    >
+                      <Plus size={15} />
+                    </button>
+                  )}
                   <span className="hidden text-xs text-gray-400 sm:inline tabular">{a.code}</span>
-                )
-              }
+                </div>
+              )}
             />
           )}
         </div>
@@ -104,7 +113,12 @@ export default function ChartOfAccountsPage() {
         </div>
       </div>
 
-      <AccountDrawer mode={mode} accounts={accounts.data ?? []} onClose={() => setMode(null)} />
+      <AccountDrawer
+        mode={mode}
+        accounts={accounts.data ?? []}
+        onClose={() => setMode(null)}
+        onExpandIds={expandIds}
+      />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Lock, Plus, Search } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -13,6 +14,7 @@ import { Drawer, ErrorBox, Field, PageHeader, SaveButton, Spinner, StatusBadge, 
 type Form = { id: number | null; name: string; username: string; email: string; password: string; status: "active" | "inactive"; role_ids: number[]; office_ids: number[] };
 
 export default function UsersPage() {
+  const tUsersOffices = useTranslations("UsersOffices");
   const { me } = useSession();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -55,7 +57,14 @@ export default function UsersPage() {
       else await api("/settings/users", { method: "POST", body });
       await queryClient.invalidateQueries({ queryKey: ["users"] });
       queryClient.invalidateQueries({ queryKey: ["roles"] });
-      if (form.id === me.user.id) queryClient.invalidateQueries({ queryKey: ["me"] });
+      if (form.id === me.user.id) {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["me"] }),
+          queryClient.invalidateQueries({ queryKey: ["voucher"] }),
+          queryClient.invalidateQueries({ queryKey: ["vouchers"] }),
+        ]);
+        await queryClient.refetchQueries({ queryKey: ["me"] });
+      }
       toast.success(form.id ? "User saved." : "User created.");
       setForm(null);
     } catch (e) {
@@ -73,7 +82,7 @@ export default function UsersPage() {
     <div className="mx-auto max-w-6xl">
       <PageHeader
         title="Users"
-        description="People who can sign in to this organization, their roles and the offices they work in."
+        description={tUsersOffices("description")}
         actions={<button className="btn btn-primary" onClick={() => edit()}><Plus size={16} /> New user</button>}
       />
       <div className="card">
@@ -91,7 +100,7 @@ export default function UsersPage() {
           <div className="overflow-x-auto">
             <table className="table-base">
               <thead>
-                <tr><th>Name</th><th>Username</th><th>Roles</th><th>Offices</th><th>Status</th><th>Last sign-in</th></tr>
+                <tr><th>Name</th><th>Username</th><th>Roles</th><th>{tUsersOffices("colOffices")}</th><th>Status</th><th>Last sign-in</th></tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {list.map((u) => (
@@ -100,7 +109,7 @@ export default function UsersPage() {
                     <td className="text-gray-600">{u.username}</td>
                     <td>{u.role_ids.map((id) => roleName.get(id)).filter(Boolean).join(", ") || <span className="text-gray-400">None</span>}</td>
                     <td className="text-gray-600">
-                      {u.office_ids.length ? (offices.data ?? []).filter((o) => u.office_ids.includes(o.id)).map((o) => o.name).join(", ") : "All offices"}
+                      {u.office_ids.length ? (offices.data ?? []).filter((o) => u.office_ids.includes(o.id)).map((o) => o.name).join(", ") : tUsersOffices("allOffices")}
                     </td>
                     <td>
                       <span className="flex items-center gap-1.5">
@@ -124,9 +133,9 @@ export default function UsersPage() {
         footer={<><button className="btn btn-secondary" onClick={() => setForm(null)}>Cancel</button><SaveButton busy={busy} onClick={save} /></>}
       >
         {form && (
-          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
             {errors.roles && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{errors.roles}</p>}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field label="Name" required error={errors.name} htmlFor="u-name">
                 <input id="u-name" className={cx("input", errors.name && "input-error")} maxLength={150} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
               </Field>
@@ -158,8 +167,8 @@ export default function UsersPage() {
               </div>
             </fieldset>
             <fieldset>
-              <legend className="mb-1.5 text-sm font-medium text-gray-700">Offices</legend>
-              <p className="mb-1.5 text-xs text-gray-500">Leave all unticked to give access to every office.</p>
+              <legend className="mb-1.5 text-sm font-medium text-gray-700">{tUsersOffices("fieldLegend")}</legend>
+              <p className="mb-1.5 text-xs text-gray-500">{tUsersOffices("fieldHint")}</p>
               <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                 {(offices.data ?? []).map((o) => (
                   <label key={o.id} className="flex items-center gap-2 text-sm">

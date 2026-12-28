@@ -4,14 +4,13 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { api } from "./api";
 import { useAccounts } from "./queries";
-import { useSession } from "./session";
 import type { Account } from "./types";
 
 export type TxnType = {
   id: number;
   code: number;
   name: string;
-  module: "receive" | "payment" | "transfer" | "journal" | "any";
+  module: "receive" | "payment" | "transfer" | "inter" | "journal" | "any";
   header_side: "D" | "C" | "none";
   show_instrument: boolean;
   header_control: { id: number; code: string; title: string } | null;
@@ -33,6 +32,8 @@ export type VoucherLine = {
   id: number;
   line_no: number;
   role: "header" | "line" | "deduction";
+  office_id?: number | null;
+  office?: { id: number; code?: string | null; name: string } | null;
   account: { id: number; code: string; title: string; gl_id: string | null } | null;
   deduction_type_id: number | null;
   deduction_type: string | null;
@@ -49,7 +50,8 @@ export type Voucher = {
   id: number;
   voucher_no: string;
   voucher_date: string;
-  source: "receive" | "payment" | "transfer" | "entry" | "upload" | "reversal";
+  source: "receive" | "payment" | "transfer" | "inter" | "entry" | "upload" | "reversal" | "purchase" | "purchase_payment" | "sales" | "customer_payment";
+  outer_transaction_id?: string | null;
   status: "draft" | "verified" | "reversed";
   transaction_type: { id: number; code: number; name: string } | null;
   transaction_definition: { id: number; name: string } | null;
@@ -57,6 +59,7 @@ export type Voucher = {
   payee_type: string | null;
   payee: { id: number; name: string; type: string } | null;
   office_id: number;
+  office?: { id: number; code?: string | null; name: string } | null;
   total_amount: number;
   total_deduction: number;
   net_amount: number;
@@ -85,7 +88,7 @@ export type Voucher = {
   can?: { edit: boolean; delete: boolean; verify: boolean; reject: boolean; reverse: boolean; is_maker: boolean };
 };
 
-export type Page<T> = { data: T[]; current_page: number; last_page: number; total: number; per_page: number };
+export type Page<T> = { data: T[]; current_page: number; last_page: number; total: number; per_page: number; verifiable_count?: number };
 
 const long = { staleTime: 300_000 };
 
@@ -115,7 +118,6 @@ export function useCostCenters(all = false) {
 
 /** Active posting accounts, optionally limited to those under given control accounts. */
 export function usePostingAccounts(underIds?: number[] | null) {
-  const { me } = useSession();
   const accounts = useAccounts();
   const list = useMemo(() => {
     const all = accounts.data ?? [];
@@ -130,11 +132,11 @@ export function usePostingAccounts(underIds?: number[] | null) {
     };
     return all.filter(
       (a) =>
+        a.is_posting &&
         a.status === "active" &&
-        (!a.office_id || !me.office_id || a.office_id === me.office_id) &&
         (!underIds || underIds.length === 0 || underIds.some((id) => isUnder(a, id))),
     );
-  }, [accounts.data, underIds, me.office_id]);
+  }, [accounts.data, underIds]);
   return { accounts: list, all: accounts.data ?? [], isLoading: accounts.isLoading };
 }
 
@@ -142,9 +144,14 @@ export const SOURCE_LABEL: Record<string, string> = {
   receive: "Receive",
   payment: "Payment",
   transfer: "Transfer",
+  inter: "Inter Transaction",
   entry: "Transaction Entry",
   upload: "Upload",
   reversal: "Reversal",
+  purchase: "Purchase",
+  purchase_payment: "Purchase Payment",
+  sales: "Sales",
+  customer_payment: "Customer Payment",
 };
 
 export const INSTRUMENTS = [

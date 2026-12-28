@@ -2,6 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { Plus, Settings } from "lucide-react";
+import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useState } from "react";
 import { api, ApiError } from "@/lib/api";
@@ -13,6 +14,7 @@ import { Drawer, ErrorBox, Field, PageHeader, SaveButton, Spinner, StatusBadge, 
 type Form = { id: number | null; office_type_id: number | ""; name: string; address: string; phone: string; is_head_office: boolean; status: "active" | "inactive" };
 
 export default function OfficesPage() {
+  const t = useTranslations("OfficesPage");
   const offices = useOffices();
   const officeTypes = useOfficeTypes();
   const toast = useToast();
@@ -59,7 +61,7 @@ export default function OfficesPage() {
       else await api("/settings/offices", { method: "POST", body });
       await queryClient.invalidateQueries({ queryKey: ["offices"] });
       queryClient.invalidateQueries({ queryKey: ["me"] });
-      toast.success("Office saved.");
+      toast.success(t("savedToast"));
       setForm(null);
     } catch (e) {
       if (e instanceof ApiError && Object.keys(e.errors).length) setErrors(Object.fromEntries(Object.entries(e.errors).map(([k, v]) => [k, v[0]])));
@@ -72,7 +74,7 @@ export default function OfficesPage() {
   async function remove() {
     if (!form?.id) return;
     if (form.is_head_office) {
-      toast.error("Head Office cannot be deleted.");
+      toast.error(t("cannotDeleteHeadOffice"));
       return;
     }
     setBusy(true);
@@ -80,7 +82,7 @@ export default function OfficesPage() {
       await api(`/settings/offices/${form.id}`, { method: "DELETE" });
       await queryClient.invalidateQueries({ queryKey: ["offices"] });
       queryClient.invalidateQueries({ queryKey: ["me"] });
-      toast.success("Office deleted.");
+      toast.success(t("deletedToast"));
       setForm(null);
     } catch (e) {
       toast.error(e);
@@ -92,15 +94,15 @@ export default function OfficesPage() {
   return (
     <div className="mx-auto max-w-5xl space-y-4">
       <PageHeader
-        title="Offices"
-        description="Units of the organization. Transactions and opening balances are recorded per office."
+        title={t("title")}
+        description={t("description")}
         actions={
           <div className="flex items-center gap-2">
             <Link href="/settings/office-types" className="btn btn-secondary">
-              <Settings size={16} /> Office Types
+              <Settings size={16} /> {t("officeTypesButton")}
             </Link>
             <button className="btn btn-primary" onClick={() => edit()}>
-              <Plus size={16} /> New office
+              <Plus size={16} /> {t("newOffice")}
             </button>
           </div>
         }
@@ -111,11 +113,11 @@ export default function OfficesPage() {
           <table className="table-base">
             <thead>
               <tr>
-                <th>Name</th>
-                <th>Office Type</th>
-                <th>Address</th>
-                <th>Phone</th>
-                <th>Status</th>
+                <th>{t("colName")}</th>
+                <th>{t("colOfficeType")}</th>
+                <th>{t("colAddress")}</th>
+                <th>{t("colPhone")}</th>
+                <th>{t("colStatus")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -125,13 +127,13 @@ export default function OfficesPage() {
                     {o.name}
                     {o.is_head_office && (
                       <span className="ml-2 inline-flex items-center rounded bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700">
-                        Head Office
+                        {t("headOfficeBadge")}
                       </span>
                     )}
                   </td>
                   <td>
                     <span className="inline-flex items-center rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-700">
-                      {o.office_type?.name ?? (o.is_head_office ? "Head Office" : "Branch")}
+                      {o.office_type?.name ?? (o.is_head_office ? t("headOfficeBadge") : t("branchFallback"))}
                     </span>
                   </td>
                   <td className="text-gray-600">{o.address}</td>
@@ -146,18 +148,18 @@ export default function OfficesPage() {
 
       <Drawer
         open={!!form}
-        title={form?.id ? "Edit office" : "New office"}
+        title={form?.id ? t("editTitle") : t("newTitle")}
         onClose={() => setForm(null)}
         size="sm"
         footer={
           <>
             {form?.id && !form.is_head_office && (
               <button className="btn btn-danger mr-auto" onClick={remove}>
-                Delete
+                {t("deleteButton")}
               </button>
             )}
             <button className="btn btn-secondary" onClick={() => setForm(null)}>
-              Cancel
+              {t("cancelButton")}
             </button>
             <SaveButton busy={busy} onClick={save} />
           </>
@@ -165,11 +167,11 @@ export default function OfficesPage() {
       >
         {form && (
           <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
-            <Field label="Name" required error={errors.name} htmlFor="o-name">
+            <Field label={t("fieldName")} required error={errors.name} htmlFor="o-name">
               <input id="o-name" className={cx("input", errors.name && "input-error")} maxLength={200} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </Field>
 
-            <Field label="Office Type" error={errors.office_type_id} htmlFor="o-type">
+            <Field label={t("fieldOfficeType")} error={errors.office_type_id} htmlFor="o-type">
               <select
                 id="o-type"
                 className={cx("input", errors.office_type_id && "input-error")}
@@ -184,16 +186,16 @@ export default function OfficesPage() {
                   });
                 }}
               >
-                <option value="">Select an office type</option>
-                {(officeTypes.data ?? []).map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name} {t.is_head_office ? "(Head Office)" : ""}
+                <option value="">{t("selectOfficeType")}</option>
+                {(officeTypes.data ?? []).map((ot) => (
+                  <option key={ot.id} value={ot.id}>
+                    {ot.name} {ot.is_head_office ? t("headOfficeOptionSuffix") : ""}
                   </option>
                 ))}
               </select>
             </Field>
 
-            <Field label="Head Office Flag" htmlFor="o-head">
+            <Field label={t("fieldHeadOfficeFlag")} htmlFor="o-head">
               <label className="flex items-center gap-2 text-sm text-gray-700">
                 <input
                   id="o-head"
@@ -202,22 +204,22 @@ export default function OfficesPage() {
                   checked={form.is_head_office}
                   onChange={(e) => setForm({ ...form, is_head_office: e.target.checked })}
                 />
-                Is Head Office
+                {t("isHeadOffice")}
               </label>
             </Field>
 
-            <Field label="Address" error={errors.address} htmlFor="o-addr">
+            <Field label={t("fieldAddress")} error={errors.address} htmlFor="o-addr">
               <textarea id="o-addr" className="input" rows={2} maxLength={500} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
             </Field>
 
-            <Field label="Phone" error={errors.phone} htmlFor="o-phone">
+            <Field label={t("fieldPhone")} error={errors.phone} htmlFor="o-phone">
               <input id="o-phone" className="input" maxLength={50} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             </Field>
 
-            <Field label="Status" htmlFor="o-status">
+            <Field label={t("fieldStatus")} htmlFor="o-status">
               <select id="o-status" className="input" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as Form["status"] })}>
-                <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
+                <option value="active">{t("statusActive")}</option>
+                <option value="inactive">{t("statusInactive")}</option>
               </select>
             </Field>
 

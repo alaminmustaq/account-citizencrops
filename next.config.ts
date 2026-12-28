@@ -1,5 +1,5 @@
 import type { NextConfig } from "next";
-
+import createNextIntlPlugin from 'next-intl/plugin';
 // Keep SSO on the frontend origin so Laravel session cookies are scoped there.
 const apiUrl = "https://citizenaccount.datadss.com";
 
@@ -17,4 +17,5 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+const withNextIntl = createNextIntlPlugin();
+export default withNextIntl(nextConfig);

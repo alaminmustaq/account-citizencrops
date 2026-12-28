@@ -1,4 +1,8 @@
-import { formatDate, formatDateTime, formatNumber } from "@/lib/format";
+"use client";
+
+import { useTranslations } from "next-intl";
+import { formatDate, formatHeaderTimestamp, formatNumber } from "@/lib/format";
+import { useSession } from "@/lib/session";
 import type { Preferences } from "@/lib/types";
 import type { Voucher } from "@/lib/vouchers";
 
@@ -15,31 +19,75 @@ const TITLE: Record<string, string> = {
   receive: "Receive Voucher",
   payment: "Payment Voucher",
   transfer: "Journal Voucher",
+  inter: "Inter Office Transfer Voucher",
   entry: "Journal Voucher",
   upload: "Journal Voucher",
   reversal: "Reversal Voucher",
 };
 
 /** One voucher laid out for A4 printing (spec 10.3). */
-export function VoucherPrint({ v, prefs, organizationName }: { v: PrintableVoucher; prefs: Preferences; organizationName?: string }) {
-  const lines = v.lines ?? [];
+export function VoucherPrint({
+  v,
+  prefs,
+  organizationName,
+  officeLabel,
+  officeId,
+}: {
+  v: PrintableVoucher;
+  prefs: Preferences;
+  organizationName?: string;
+  officeLabel?: string | null;
+  officeId?: number | null;
+}) {
+  const tOffice = useTranslations("OfficeCommon");
+  const { me } = useSession();
+  const effectiveOfficeId = officeId === undefined ? me.office_id : officeId;
+  const visibleLines = v.source === "inter" && effectiveOfficeId
+    ? (v.lines ?? []).filter((l) => l.office_id === effectiveOfficeId)
+    : (v.lines ?? []);
+  const lines = [...visibleLines].sort((a, b) => {
+    const aRank = a.debit > 0 && a.credit <= 0 ? 0 : a.debit > 0 ? 1 : 2;
+    const bRank = b.debit > 0 && b.credit <= 0 ? 0 : b.debit > 0 ? 1 : 2;
+    return aRank - bRank || (a.line_no ?? 0) - (b.line_no ?? 0);
+  });
+  const toOffice =
+    v.source === "inter"
+      ? (v.lines ?? []).map((l) => l.office).find((office) => office && office.id !== v.office_id)
+      : null;
   const debit = lines.reduce((s, l) => s + l.debit, 0);
   const credit = lines.reduce((s, l) => s + l.credit, 0);
   const title = v.source === "transfer" && v.transaction_type?.code === 18 ? "Fund Transfer Voucher" : (v.transaction_type?.name && (v.source === "receive" || v.source === "payment") ? `${v.transaction_type.name} Voucher` : TITLE[v.source]);
   const draft = v.status !== "verified" && v.status !== "reversed";
+  const headerAddress = v.office?.address || officeLabel || "";
 
   return (
     <article className="voucher-print relative mx-auto bg-white p-8 text-[13px] text-gray-900">
       {draft && <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-7xl font-bold uppercase tracking-widest text-gray-200/70 [transform:rotate(-20deg)]">Draft</div>}
-      <header className="relative border-b-2 border-gray-800 pb-3 text-center">
-        <h1 className="text-lg font-bold">{v.organization?.name ?? organizationName}</h1>
-        {v.office && <p className="text-sm">{v.office.name}{v.office.address ? `, ${v.office.address}` : ""}</p>}
-        <p className="mt-2 inline-block border border-gray-800 px-4 py-0.5 text-sm font-bold uppercase tracking-wide">{title}</p>
+      <header className="relative mb-4 border-b border-gray-300 pb-3 text-center text-black">
+        {v.printed_at && (
+          <div className="absolute right-0 top-0 hidden whitespace-nowrap text-right text-xs text-gray-800 sm:block print:block">
+            {formatHeaderTimestamp(v.printed_at)}
+          </div>
+        )}
+        <h1 className="text-xl font-bold tracking-tight text-gray-900 print:text-lg">
+          {v.organization?.name ?? organizationName}
+        </h1>
+        {headerAddress && <p className="mt-0.5 text-xs text-gray-700">{headerAddress}</p>}
+        <h2 className="mt-2 text-xs font-bold uppercase tracking-wide text-gray-900">
+          {title}{draft ? " (Draft)" : ""}
+        </h2>
+        {v.printed_at && (
+          <div className="mt-1 block text-right text-[10px] text-gray-600 sm:hidden print:hidden">
+            {formatHeaderTimestamp(v.printed_at)}
+          </div>
+        )}
       </header>
 
-      <div className="relative mt-3 grid grid-cols-2 gap-x-8 gap-y-1">
+      <div className="relative mt-3 grid grid-cols-3 gap-x-4 gap-y-1">
         <Row label="Voucher No" value={v.voucher_no} />
         <Row label="Date" value={formatDate(v.voucher_date, prefs)} />
+        {v.office?.name && <Row label="From" value={v.office.name} />}
+        {toOffice?.name && <Row label="To" value={toOffice.name} />}
         {v.transaction_definition && <Row label="Transaction" value={v.transaction_definition.name} />}
         {v.payee && <Row label={v.source === "receive" ? "Received from" : "Paid to"} value={v.payee.name} />}
         {v.instrument_no && <Row label={v.instrument_type === "cheque" ? "Cheque No" : "Instrument No"} value={`${v.instrument_no}${v.instrument_date ? `, ${formatDate(v.instrument_date, prefs)}` : ""}`} />}
@@ -65,20 +113,26 @@ export function VoucherPrint({ v, prefs, organizationName }: { v: PrintableVouch
             <tr key={l.id} className="border-b border-gray-300 align-top">
               <td className="py-1.5 pr-2">{i + 1}</td>
               <td className="py-1.5 pr-2 tabular whitespace-nowrap">{l.account?.code}</td>
-              <td className="py-1.5 pr-2">{l.account?.title}{l.deduction_type && <span className="block text-[11px] text-gray-600">{l.deduction_type}</span>}</td>
+              <td className="py-1.5 pr-2">
+                {l.account?.title}
+                {l.office && (v.source === "inter" || l.office.id !== v.office_id) && (
+                  <span className="block text-[11px] text-gray-600">{tOffice("officeLinePrefix", { name: l.office.name })}</span>
+                )}
+                {l.deduction_type && <span className="block text-[11px] text-gray-600">{l.deduction_type}</span>}
+              </td>
               <td className="py-1.5 pr-2">{l.narration}{l.bill_voucher_no && <span className="block text-[11px] text-gray-600">Bill {l.bill_voucher_no}</span>}{l.cheque_no && <span className="block text-[11px] text-gray-600">Cheque {l.cheque_no}</span>}</td>
               <td className="py-1.5 pr-2 text-right tabular">{l.debit ? formatNumber(l.debit, prefs) : ""}</td>
               <td className="py-1.5 text-right tabular">{l.credit ? formatNumber(l.credit, prefs) : ""}</td>
             </tr>
           ))}
         </tbody>
-        <tfoot>
-          <tr className="border-y-2 border-gray-800 font-bold">
+        <tbody className="border-y-2 border-gray-800 font-bold">
+          <tr>
             <td colSpan={4} className="py-1.5 pr-2 text-right">Total</td>
             <td className="py-1.5 pr-2 text-right tabular">{formatNumber(debit, prefs)}</td>
             <td className="py-1.5 text-right tabular">{formatNumber(credit, prefs)}</td>
           </tr>
-        </tfoot>
+        </tbody>
       </table>
 
       {(v.source === "receive" || v.source === "payment") && v.total_deduction > 0 && (
@@ -87,7 +141,7 @@ export function VoucherPrint({ v, prefs, organizationName }: { v: PrintableVouch
       <p className="relative mt-3"><span className="font-semibold">In words:</span> {v.amount_in_words}</p>
       {(v.narration || v.remarks) && <p className="relative mt-1"><span className="font-semibold">Narration:</span> {v.narration || v.remarks}</p>}
 
-      <div className="relative mt-16 grid grid-cols-4 gap-6 text-center text-xs">
+      <div className="relative mt-16 mb-6 grid grid-cols-4 gap-6 text-center text-xs">
         {[
           ["Prepared by", v.created_by?.name],
           ["Checked by", v.verified_by?.name],
@@ -100,15 +154,18 @@ export function VoucherPrint({ v, prefs, organizationName }: { v: PrintableVouch
           </div>
         ))}
       </div>
-      {v.printed_at && <p className="relative mt-6 text-right text-[10px] text-gray-500">Printed by {v.printed_by} on {formatDateTime(v.printed_at, prefs)}</p>}
+      <div className="relative mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 pt-2 text-[10px] text-gray-500 print:pt-2">
+        <span>Developed by: Powered By DATADSS LTD, www.datadss.com, info@datadss.com</span>
+        {v.printed_by && <span>Printed by {v.printed_by}</span>}
+      </div>
     </article>
   );
 }
 
 function Row({ label, value }: { label: string; value?: string | null }) {
   return (
-    <p>
-      <span className="inline-block w-28 font-semibold">{label}</span>: {value}
+    <p className="min-w-0">
+      <span className="font-semibold">{label}:</span> {value}
     </p>
   );
 }

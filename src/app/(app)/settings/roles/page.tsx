@@ -63,10 +63,20 @@ export default function RolesPage() {
       const result = draft.id
         ? await api<{ data: { id: number } }>(`/settings/roles/${draft.id}`, { method: "PUT", body })
         : await api<{ data: { id: number } }>("/settings/roles", { method: "POST", body });
-      const fresh = await queryClient.fetchQuery({ queryKey: ["roles"], queryFn: () => api<{ data: Role[] }>("/settings/roles").then((r) => r.data) });
+      await queryClient.invalidateQueries({ queryKey: ["roles"] });
+      const fresh = await queryClient.fetchQuery({
+        queryKey: ["roles"],
+        queryFn: () => api<{ data: Role[] }>("/settings/roles").then((r) => r.data),
+        staleTime: 0,
+      });
       const saved = fresh.find((r) => r.id === result.data.id);
       if (saved) select(saved);
-      queryClient.invalidateQueries({ queryKey: ["me"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["me"] }),
+        queryClient.invalidateQueries({ queryKey: ["voucher"] }),
+        queryClient.invalidateQueries({ queryKey: ["vouchers"] }),
+      ]);
+      await queryClient.refetchQueries({ queryKey: ["me"] });
       toast.success(`Role "${body.name}" saved.${original && original.users_count ? ` It applies to ${original.users_count} user(s).` : ""}`);
     } catch (e) {
       if (e instanceof ApiError) {

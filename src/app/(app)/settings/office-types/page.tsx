@@ -2,6 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Plus } from "lucide-react";
+import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useState } from "react";
 import { api, ApiError } from "@/lib/api";
@@ -18,6 +19,7 @@ type Form = {
 };
 
 export default function OfficeTypesPage() {
+  const t = useTranslations("OfficeTypesPage");
   const officeTypes = useOfficeTypes();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -25,13 +27,13 @@ export default function OfficeTypesPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
-  const edit = (t?: OfficeType) => {
+  const edit = (ot?: OfficeType) => {
     setErrors({});
-    setForm(t ? {
-      id: t.id,
-      name: t.name,
-      is_head_office: Boolean(t.is_head_office),
-      status: t.status,
+    setForm(ot ? {
+      id: ot.id,
+      name: ot.name,
+      is_head_office: Boolean(ot.is_head_office),
+      status: ot.status,
     } : {
       id: null,
       name: "",
@@ -53,7 +55,7 @@ export default function OfficeTypesPage() {
       else await api("/settings/office-types", { method: "POST", body });
       await queryClient.invalidateQueries({ queryKey: ["office-types"] });
       await queryClient.invalidateQueries({ queryKey: ["offices"] });
-      toast.success("Office type saved.");
+      toast.success(t("savedToast"));
       setForm(null);
     } catch (e) {
       if (e instanceof ApiError && Object.keys(e.errors).length) {
@@ -73,7 +75,7 @@ export default function OfficeTypesPage() {
       await api(`/settings/office-types/${form.id}`, { method: "DELETE" });
       await queryClient.invalidateQueries({ queryKey: ["office-types"] });
       await queryClient.invalidateQueries({ queryKey: ["offices"] });
-      toast.success("Office type deleted.");
+      toast.success(t("deletedToast"));
       setForm(null);
     } catch (e) {
       toast.error(e);
@@ -86,16 +88,16 @@ export default function OfficeTypesPage() {
     <div className="mx-auto max-w-5xl space-y-4">
       <div className="flex items-center gap-2 text-sm text-gray-500">
         <Link href="/settings/offices" className="flex items-center gap-1 hover:text-gray-900">
-          <ArrowLeft size={16} /> Back to Offices
+          <ArrowLeft size={16} /> {t("backToOffices")}
         </Link>
       </div>
 
       <PageHeader
-        title="Office Types"
-        description="Categories of offices (e.g. Head Office, Branch Office, Regional Office). Used to classify organizational units."
+        title={t("title")}
+        description={t("description")}
         actions={
           <button className="btn btn-primary" onClick={() => edit()}>
-            <Plus size={16} /> New office type
+            <Plus size={16} /> {t("newOfficeType")}
           </button>
         }
       />
@@ -109,25 +111,25 @@ export default function OfficeTypesPage() {
           <table className="table-base">
             <thead>
               <tr>
-                <th>Type Name</th>
-                <th>Head Office Classification</th>
-                <th>Status</th>
+                <th>{t("colTypeName")}</th>
+                <th>{t("colHeadOfficeClassification")}</th>
+                <th>{t("colStatus")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {officeTypes.data!.map((t) => (
-                <tr key={t.id} className="cursor-pointer hover:bg-gray-50" onClick={() => edit(t)}>
-                  <td className="font-medium">{t.name}</td>
+              {officeTypes.data!.map((ot) => (
+                <tr key={ot.id} className="cursor-pointer hover:bg-gray-50" onClick={() => edit(ot)}>
+                  <td className="font-medium">{ot.name}</td>
                   <td>
-                    {t.is_head_office ? (
+                    {ot.is_head_office ? (
                       <span className="inline-flex items-center rounded bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700">
-                        Head Office
+                        {t("headOfficeBadge")}
                       </span>
                     ) : (
-                      <span className="text-gray-500 text-xs">Branch / Other</span>
+                      <span className="text-gray-500 text-xs">{t("branchOther")}</span>
                     )}
                   </td>
-                  <td><StatusBadge status={t.status} /></td>
+                  <td><StatusBadge status={ot.status} /></td>
                 </tr>
               ))}
             </tbody>
@@ -137,18 +139,18 @@ export default function OfficeTypesPage() {
 
       <Drawer
         open={!!form}
-        title={form?.id ? "Edit office type" : "New office type"}
+        title={form?.id ? t("editTitle") : t("newTitle")}
         onClose={() => setForm(null)}
         size="sm"
         footer={
           <>
             {form?.id && (
               <button className="btn btn-danger mr-auto" onClick={remove}>
-                Delete
+                {t("deleteButton")}
               </button>
             )}
             <button className="btn btn-secondary" onClick={() => setForm(null)}>
-              Cancel
+              {t("cancelButton")}
             </button>
             <SaveButton busy={busy} onClick={save} />
           </>
@@ -156,18 +158,18 @@ export default function OfficeTypesPage() {
       >
         {form && (
           <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
-            <Field label="Type Name" required error={errors.name} htmlFor="ot-name">
+            <Field label={t("fieldTypeName")} required error={errors.name} htmlFor="ot-name">
               <input
                 id="ot-name"
                 className={cx("input", errors.name && "input-error")}
                 maxLength={100}
-                placeholder="e.g. Regional Office, Branch, Factory"
+                placeholder={t("typeNamePlaceholder")}
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
               />
             </Field>
 
-            <Field label="Classification" htmlFor="ot-head">
+            <Field label={t("fieldClassification")} htmlFor="ot-head">
               <label className="flex items-center gap-2 text-sm text-gray-700">
                 <input
                   id="ot-head"
@@ -176,19 +178,19 @@ export default function OfficeTypesPage() {
                   checked={form.is_head_office}
                   onChange={(e) => setForm({ ...form, is_head_office: e.target.checked })}
                 />
-                Acts as Head Office
+                {t("actsAsHeadOffice")}
               </label>
             </Field>
 
-            <Field label="Status" htmlFor="ot-status">
+            <Field label={t("fieldStatus")} htmlFor="ot-status">
               <select
                 id="ot-status"
                 className="input"
                 value={form.status}
                 onChange={(e) => setForm({ ...form, status: e.target.value as Form["status"] })}
               >
-                <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
+                <option value="active">{t("statusActive")}</option>
+                <option value="inactive">{t("statusInactive")}</option>
               </select>
             </Field>
 
@@ -199,4 +201,3 @@ export default function OfficeTypesPage() {
     </div>
   );
 }
-

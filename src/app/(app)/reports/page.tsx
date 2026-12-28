@@ -1,5 +1,6 @@
 "use client";
-/* eslint-disable @typescript-eslint/no-explicit-any */
+
+import { useTranslations } from "next-intl";/* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { useQuery } from "@tanstack/react-query";
 import { Download, FileBarChart, Play, Printer } from "lucide-react";
@@ -7,29 +8,30 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AccountPicker } from "@/components/AccountPicker";
-import { ErrorBox, Field, PageHeader, Spinner } from "@/components/ui";
+import { DateInput, ErrorBox, Field, PageHeader, Spinner } from "@/components/ui";
 import { VoucherPrint } from "@/components/vouchers/VoucherPrint";
 import { api, ApiError } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
-import { cx, formatDate, formatDateTime, formatNumber } from "@/lib/format";
+import { cx, formatDate, formatHeaderTimestamp, formatNumber } from "@/lib/format";
 import { useAccounts, useFiscalYearStart } from "@/lib/queries";
 import { useSession } from "@/lib/session";
 import type { Preferences } from "@/lib/types";
 import { today, usePayees } from "@/lib/vouchers";
 
-type ReportDef = { key: string; title: string; group: string; params: ("range" | "asAt" | "level" | "account" | "payee" | "type" | "drafts" | "office")[]; note: string };
+type ReportDef = { key: string; title: string; group: string; params: ("range" | "asAt" | "level" | "account" | "payee" | "type" | "drafts" | "office")[]; note: string; permission?: string };
 
 const REPORTS: ReportDef[] = [
   { key: "trial-balance-posting", title: "Trial Balance (Posting Heads)", group: "Financial statements", params: ["range", "office", "drafts"], note: "Opening, period movement and closing balance of every posting account." },
   { key: "trial-balance-group", title: "Trial Balance (Group Heads)", group: "Financial statements", params: ["range", "level", "office", "drafts"], note: "The same figures rolled up to a chosen level of the chart." },
   { key: "profit-loss", title: "Profit & Loss Statement", group: "Financial statements", params: ["range", "office", "drafts"], note: "Income less cost of sales and expenses for the period." },
   { key: "balance-sheet", title: "Balance Sheet", group: "Financial statements", params: ["asAt", "office", "drafts"], note: "Assets, liabilities and equity as at a date, with the current year profit." },
-  { key: "general-ledger", title: "General Ledger Report", group: "Ledgers", params: ["account", "range", "office", "drafts"], note: "Every line posted to an account (or all accounts under a control account), with the running balance." },
-  { key: "party-ledger", title: "Customer / Supplier Ledger", group: "Ledgers", params: ["payee", "range", "office", "drafts"], note: "Bills and settlements for one customer, supplier or employee." },
-  { key: "party-balances", title: "Customer / Supplier Balances", group: "Ledgers", params: ["type", "asAt", "office", "drafts"], note: "Outstanding balance of every customer, supplier or employee." },
+  { key: "general-ledger", title: "General Ledger Report", group: "Ledgers", params: ["account", "range", "office", "drafts"], note: "Every line posted to a GLGL account, with the running balance." },
+//   { key: "party-ledger", title: "Customer / Supplier Ledger", group: "Ledgers", params: ["payee", "range", "office", "drafts"], note: "Bills and settlements for one customer, supplier or employee." },
+//   { key: "party-balances", title: "Customer / Supplier Balances", group: "Ledgers", params: ["type", "asAt", "office", "drafts"], note: "Outstanding balance of every customer, supplier or employee." },
   { key: "receive-voucher", title: "Receivable/Receive Txn. Voucher", group: "Vouchers", params: ["range", "office", "drafts"], note: "Printable receive vouchers for the period, one per page." },
   { key: "payment-voucher", title: "Payable/Payment Txn. Voucher", group: "Vouchers", params: ["range", "office", "drafts"], note: "Printable payment vouchers for the period, one per page." },
-  { key: "transfer-voucher", title: "Transfer Transaction Voucher", group: "Vouchers", params: ["range", "office", "drafts"], note: "Journal, fund transfer, entry, upload and reversal vouchers, one per page." },
+  { key: "transfer-voucher", title: "Transfer Transaction Voucher", group: "Vouchers", params: ["range", "office", "drafts"], note: "Printable transfer vouchers for the period, one per page." },
+  { key: "inter-voucher", title: "Inter Transaction Voucher", group: "Vouchers", params: ["range", "office", "drafts"], note: "Printable inter-office vouchers for the period, one per page.", permission: "transactions.inter.view" },
   { key: "chart-of-accounts", title: "Chart of Accounts Report", group: "Lists", params: [], note: "The full chart with codes, GL IDs and status." },
 ];
 
@@ -41,14 +43,15 @@ export default function ReportsPage() {
 }
 
 function Reports() {
-  const { me } = useSession();
+  const { me, can } = useSession();
   const router = useRouter();
   const search = useSearchParams();
   const key = search.get("report");
-  const def = REPORTS.find((r) => r.key === key);
+  const visibleReports = REPORTS.filter((r) => !r.permission || can(r.permission));
+  const def = visibleReports.find((r) => r.key === key);
 
   if (!def) {
-    const groups = Array.from(new Set(REPORTS.map((r) => r.group)));
+    const groups = Array.from(new Set(visibleReports.map((r) => r.group)));
     return (
       <div className="mx-auto max-w-5xl">
         <PageHeader title="Report Admin" description={`Reports for ${me.organization?.name}. Only verified vouchers count unless you tick "Include drafts".`} />
@@ -56,7 +59,7 @@ function Reports() {
           <section key={g} className="mb-6">
             <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-gray-500">{g}</h2>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {REPORTS.filter((r) => r.group === g).map((r) => (
+              {visibleReports.filter((r) => r.group === g).map((r) => (
                 <Link key={r.key} href={`/reports?report=${r.key}`} className="card flex gap-3 p-4 hover:border-brand-600">
                   <span className="h-fit rounded-lg bg-brand-50 p-2.5 text-brand-700"><FileBarChart size={20} /></span>
                   <span>
@@ -82,6 +85,7 @@ function RunnerWhenReady(props: { def: ReportDef; onBack: () => void; initial: U
 }
 
 function ReportRunner({ def, onBack, initial, yearStart }: { def: ReportDef; onBack: () => void; initial: URLSearchParams; yearStart: string }) {
+  const tOffice = useTranslations("OfficeCommon");
   const { me } = useSession();
   const prefs = me.preferences;
   const accounts = useAccounts();
@@ -138,7 +142,7 @@ function ReportRunner({ def, onBack, initial, yearStart }: { def: ReportDef; onB
           {has("account") && (
             <div className="w-full sm:w-96">
               <Field label="GL account" required htmlFor="r-acc" error={report.error instanceof ApiError ? report.error.field("account_id") : undefined}>
-                <AccountPicker id="r-acc" accounts={(accounts.data ?? []).filter((a) => a.status === "active")} value={form.account_id} onChange={(id) => setForm({ ...form, account_id: id })} placeholder="Posting or control account" />
+                <AccountPicker id="r-acc" accounts={(accounts.data ?? []).filter((a) => a.status === "active" && a.is_posting)} value={form.account_id} onChange={(id) => setForm({ ...form, account_id: id })} placeholder="SearchSearch postingposting account" />
               </Field>
             </div>
           )}
@@ -159,11 +163,11 @@ function ReportRunner({ def, onBack, initial, yearStart }: { def: ReportDef; onB
           )}
           {has("range") && (
             <>
-              <Field label="Date from" htmlFor="r-from"><input id="r-from" type="date" className="input" value={form.from} onChange={(e) => setForm({ ...form, from: e.target.value })} /></Field>
-              <Field label="Date to" htmlFor="r-to"><input id="r-to" type="date" className="input" value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} /></Field>
+              <Field label="Date from" htmlFor="r-from"><DateInput id="r-from" value={form.from} onChange={(v) => setForm({ ...form, from: v })} /></Field>
+              <Field label="Date to" htmlFor="r-to"><DateInput id="r-to" value={form.to} onChange={(v) => setForm({ ...form, to: v })} /></Field>
             </>
           )}
-          {has("asAt") && <Field label="As at" htmlFor="r-asat"><input id="r-asat" type="date" className="input" value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} /></Field>}
+          {has("asAt") && <Field label="As at" htmlFor="r-asat"><DateInput id="r-asat" value={form.to} onChange={(v) => setForm({ ...form, to: v })} /></Field>}
           {has("level") && (
             <Field label="Level" htmlFor="r-level">
               <select id="r-level" className="input w-40" value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value })}>
@@ -172,10 +176,10 @@ function ReportRunner({ def, onBack, initial, yearStart }: { def: ReportDef; onB
             </Field>
           )}
           {has("office") && (
-            <Field label="Office" htmlFor="r-office">
+            <Field label={tOffice("office")} htmlFor="r-office">
               <select id="r-office" className="input w-48" value={form.office_id} onChange={(e) => setForm({ ...form, office_id: e.target.value })} disabled={me.offices.length <= 1}>
-                <option value="">Current office</option>
-                {me.offices.length > 1 && <option value="all">All my offices</option>}
+                <option value="">{tOffice("currentOffice")}</option>
+                {me.offices.length > 1 && <option value="all">{tOffice("allMyOffices")}</option>}
                 {me.offices.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
               </select>
             </Field>
@@ -194,12 +198,26 @@ function ReportRunner({ def, onBack, initial, yearStart }: { def: ReportDef; onB
         <p className="rounded-md border border-dashed border-gray-300 px-4 py-8 text-center text-sm text-gray-500 print:hidden">Choose the {has("account") ? "account" : "customer or supplier"} and run the report.</p>
       ) : report.isLoading ? <Spinner label="Running report" /> : report.error ? <ErrorBox error={report.error} /> : report.data && rendered && (
         rendered.vouchers ? rendered.body : (
-          <div className={cx("report-print print:border-0 print:p-0 print:shadow-none", rendered.customHeader ? "card p-2 sm:px-3 sm:py-4" : "card p-6")}>
-            {!rendered.customHeader && <ReportHeader data={report.data} prefs={prefs} />}
-            {rendered.body}
-            {!rendered.customHeader && (
-              <p className="mt-6 text-right text-[11px] text-gray-500">Printed by {report.data.printed_by} on {formatDateTime(report.data.printed_at, prefs)}</p>
-            )}
+          <div className="report-print card flex min-h-[calc(100vh-14rem)] flex-col p-3 sm:px-5 sm:py-5 print:block print:min-h-0 print:border-0 print:p-0 print:shadow-none">
+            <div className="w-full print:table">
+              <div className="print:table-row-group">
+                <div className="print:table-row">
+                  <div className="print:table-cell">
+                    <ReportHeader data={report.data} prefs={prefs} />
+                    {rendered.body}
+                  </div>
+                </div>
+              </div>
+              <div className="hidden print:table-footer-group" aria-hidden>
+                <div className="print:table-row">
+                  <div className="h-9 print:table-cell" />
+                </div>
+              </div>
+            </div>
+            <div className="report-print-footer mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 pt-2 text-[11px] text-gray-500">
+              <span>Developed by: Powered By DATADSS LTD, www.datadss.com, info@datadss.com</span>
+              {report.data.printed_by && <span>Printed by {report.data.printed_by}</span>}
+            </div>
           </div>
         )
       )}
@@ -208,20 +226,52 @@ function ReportRunner({ def, onBack, initial, yearStart }: { def: ReportDef; onB
 }
 
 function ReportHeader({ data, prefs }: { data: any; prefs: Preferences }) {
-  const period = data.from ? `From ${formatDate(data.from, prefs)} to ${formatDate(data.to, prefs)}` : data.to ? `As at ${formatDate(data.to, prefs)}` : "";
+  const tOffice = useTranslations("OfficeCommon");
+  const period = data.from
+    ? `from ${formatDate(data.from, prefs)} to ${formatDate(data.to, prefs)}`
+    : data.to
+      ? `as at ${formatDate(data.to, prefs)}`
+      : "";
+  const reportTitle =
+    data.report === "trial-balance-posting"
+      ? `Trial Balance (Txn. Head) Summary ${period}`.trim()
+      : data.report === "trial-balance-group"
+        ? `Trial Balance (Group Heads) Summary ${period}`.trim()
+        : `${data.title}${period ? ` ${period}` : ""}`;
+
   return (
-    <div className="mb-4 border-b border-gray-300 pb-3 text-center">
-      <p className="text-base font-bold text-gray-900">{data.organization?.name}</p>
-      {data.office && <p className="text-sm text-gray-700">{data.office}</p>}
-      <h2 className="mt-1 text-sm font-bold uppercase tracking-wide text-gray-900">{data.title}</h2>
-      <p className="text-xs text-gray-600">{period}{data.include_drafts ? ". Includes draft vouchers" : ""}</p>
+    <div className="mb-4 text-black">
+      <div className="relative text-center">
+        <div className="absolute right-0 top-0 hidden whitespace-nowrap text-right text-xs text-gray-800 sm:block print:block">
+          {formatHeaderTimestamp(data.printed_at)}
+        </div>
+        <h1 className="text-xl font-bold tracking-tight text-gray-900 print:text-lg">
+          {data.organization?.name}
+        </h1>
+        {data.office && (
+          <p className="mt-0.5 text-xs font-semibold text-gray-800">
+            {tOffice("officeLinePrefix", { name: data.office })}
+          </p>
+        )}
+        {data.office_address && (
+          <p className="mt-0.5 text-xs text-gray-700">
+            {data.office_address}
+          </p>
+        )}
+        <h2 className="mt-2 text-xs font-bold text-gray-900">
+          {reportTitle}{data.include_drafts ? " (Includes Drafts)" : ""}
+        </h2>
+        <div className="mt-1 block text-right text-[10px] text-gray-600 sm:hidden print:hidden">
+          {formatHeaderTimestamp(data.printed_at)}
+        </div>
+      </div>
     </div>
   );
 }
 
 // ---------------------------------------------------------------- renderers
 
-type Rendered = { body: ReactNode; csv?: { header: string[]; rows: (string | number | null | undefined)[][] }; vouchers?: boolean; customHeader?: boolean };
+type Rendered = { body: ReactNode; csv?: { header: string[]; rows: (string | number | null | undefined)[][] }; vouchers?: boolean };
 const n = (v: number, p: Preferences) => (v ? formatNumber(v, p) : "");
 const drcr = (v: number, p: Preferences) => (Math.abs(v) < 0.005 ? "0.00" : `${formatNumber(Math.abs(v), p)} ${v > 0 ? "Dr" : "Cr"}`);
 const fmtTb = (v: number | undefined | null, p: Preferences) => {
@@ -229,31 +279,13 @@ const fmtTb = (v: number | undefined | null, p: Preferences) => {
   return formatNumber(v, p);
 };
 
-function formatHeaderTimestamp(isoString?: string) {
-  if (!isoString) return "";
-  const d = new Date(isoString);
-  if (isNaN(d.getTime())) return isoString;
-  const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-  const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-  const dayName = days[d.getDay()];
-  const monthName = months[d.getMonth()];
-  const day = d.getDate();
-  const year = d.getFullYear();
-  let hours = d.getHours();
-  const minutes = String(d.getMinutes()).padStart(2, "0");
-  const ampm = hours >= 12 ? "PM" : "AM";
-  hours = hours % 12;
-  hours = hours ? hours : 12;
-  return `${dayName} ${monthName} ${day} ${year} ${hours}:${minutes} ${ampm}`;
-}
-
 function Table({ head, children, foot }: { head: ReactNode; children: ReactNode; foot?: ReactNode }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-sm">
         <thead className="border-y border-gray-400 bg-gray-50 text-left text-xs font-semibold text-gray-700 print:bg-white">{head}</thead>
         <tbody className="divide-y divide-gray-100">{children}</tbody>
-        {foot && <tfoot className="border-y-2 border-gray-500 font-semibold">{foot}</tfoot>}
+        {foot && <tbody className="border-y-2 border-gray-500 font-semibold">{foot}</tbody>}
       </table>
     </div>
   );
@@ -273,41 +305,13 @@ function render(key: string, r: any, p: Preferences): Rendered {
     case "trial-balance-group": {
       const rows: any[] = d.rows;
       const t = d.totals;
-      const isPosting = key === "trial-balance-posting";
-      const reportTitle = isPosting
-        ? `Trial Balance (Txn. Head) Summary from ${formatDate(r.from, p)} to ${formatDate(r.to, p)}`
-        : `Trial Balance (Group Heads) Summary from ${formatDate(r.from, p)} to ${formatDate(r.to, p)}`;
       const tbTh = "border border-black px-2 py-1 text-center font-bold text-gray-900 bg-gray-50 print:bg-white text-xs print:text-[11px]";
       const tbTd = "border border-black px-2.5 py-1 text-left align-middle text-xs print:text-[11px]";
       const tbNum = "border border-black px-2 py-1 text-right tabular align-middle whitespace-nowrap text-xs print:text-[11px]";
 
       return {
-        customHeader: true,
         body: (
           <div className="text-black">
-            {/* Top Report Header matching user's reference */}
-            <div className="mb-4">
-              <div className="relative text-center">
-                <div className="absolute right-0 top-0 hidden sm:block text-right text-xs text-gray-800 whitespace-nowrap">
-                  {formatHeaderTimestamp(r.printed_at)}
-                </div>
-                <h1 className="text-xl font-bold tracking-tight text-gray-900 print:text-lg">
-                  {r.organization?.name}
-                </h1>
-                {(r.office_address || r.office) && (
-                  <p className="mt-0.5 text-xs text-gray-700">
-                    {r.office_address || r.office}
-                  </p>
-                )}
-                <h2 className="mt-2 text-xs font-bold text-gray-900">
-                  {reportTitle}{r.include_drafts ? " (Includes Drafts)" : ""}
-                </h2>
-                <div className="mt-1 block sm:hidden text-right text-[10px] text-gray-600">
-                  {formatHeaderTimestamp(r.printed_at)}
-                </div>
-              </div>
-            </div>
-
             {/* Trial Balance Table with sharp bordered layout */}
             <div className="overflow-x-auto">
               <table className="w-full table-fixed border-collapse border border-black text-xs print:text-[11px]">
@@ -353,7 +357,7 @@ function render(key: string, r: any, p: Preferences): Rendered {
                     </tr>
                   ))}
                 </tbody>
-                <tfoot>
+                <tbody>
                   <tr className="border border-black font-bold">
                     <td className={cx(tbTh, "text-center font-bold")}>Total</td>
                     <td className={cx(tbNum, "font-bold text-gray-900")}>{fmtTb(t.opening_dr, p)}</td>
@@ -363,19 +367,15 @@ function render(key: string, r: any, p: Preferences): Rendered {
                     <td className={cx(tbNum, "font-bold text-gray-900")}>{fmtTb(t.closing_dr, p)}</td>
                     <td className={cx(tbNum, "font-bold text-gray-900")}>{fmtTb(t.closing_cr, p)}</td>
                   </tr>
-                </tfoot>
+                </tbody>
               </table>
             </div>
 
-            {/* Bottom Footer matching user's document */}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-600">
-              <div>Developed by: DATADSS; www.datadss.com</div>
-              {Math.abs(d.difference) >= 0.005 && (
-                <div className="text-red-700 font-medium">
-                  The trial balance does not agree: difference {formatNumber(d.difference, p)}. Check opening balances.
-                </div>
-              )}
-            </div>
+            {Math.abs(d.difference) >= 0.005 && (
+              <div className="mt-3 text-[11px] font-medium text-red-700">
+                The trial balance does not agree: difference {formatNumber(d.difference, p)}. Check opening balances.
+              </div>
+            )}
           </div>
         ),
         csv: {
@@ -395,26 +395,26 @@ function render(key: string, r: any, p: Preferences): Rendered {
           <>
             <p className="mb-3 text-sm"><span className="font-semibold">Account:</span> {d.account.title} ({d.account.code}){many && " and all posting accounts under it"}</p>
             <Table
-              head={<tr><th className={th}>Date</th><th className={th}>Voucher No</th><th className={th}>Type</th>{many && <th className={th}>Account</th>}<th className={th}>Particulars</th><th className={th}>Contra account</th><th className={cx(th, "text-right")}>Debit</th><th className={cx(th, "text-right")}>Credit</th><th className={cx(th, "text-right")}>Balance</th></tr>}
+              head={<tr><th className={th}>Date</th><th className={th}>Voucher No</th><th className={th}>Type</th>{many && <th className={th}>Account</th>}<th className={th}>Particulars</th><th className={cx(th, "text-right")}>Debit</th><th className={cx(th, "text-right")}>Credit</th><th className={cx(th, "text-right")}>Balance</th></tr>}
               foot={<>
-                <tr><td className={td} colSpan={many ? 6 : 5}>Total for the period</td><td className={num}>{formatNumber(d.totals.debit, p)}</td><td className={num}>{formatNumber(d.totals.credit, p)}</td><td className={num}>{drcr(d.closing, p)}</td></tr>
+                <tr><td className={td} colSpan={many ? 5 : 4}>Total for the period</td><td className={num}>{formatNumber(d.totals.debit, p)}</td><td className={num}>{formatNumber(d.totals.credit, p)}</td><td className={num}>{drcr(d.closing, p)}</td></tr>
               </>}>
-              <tr className="bg-gray-50 print:bg-white"><td className={td} colSpan={many ? 8 : 7}>Opening balance</td><td className={num}>{drcr(d.opening, p)}</td></tr>
+              <tr className="bg-gray-50 print:bg-white"><td className={td} colSpan={many ? 7 : 6}>Opening balance</td><td className={num}>{drcr(d.opening, p)}</td></tr>
               {rows.map((x, i) => (
                 <tr key={i}>
                   <td className={cx(td, "whitespace-nowrap")}>{formatDate(x.date, p)}</td>
                   <td className={cx(td, "whitespace-nowrap tabular")}>{voucherLink(x.voucher_id, x.voucher_no)}{x.status === "draft" && <span className="ml-1 text-[10px] text-amber-700">draft</span>}</td>
                   <td className={td}>{x.type}</td>
                   {many && <td className={td}>{x.account?.title}</td>}
-                  <td className={td}>{x.narration}</td><td className={td}>{x.contra}</td>
+                  <td className={td}>{x.narration}</td>
                   <td className={num}>{n(x.debit, p)}</td><td className={num}>{n(x.credit, p)}</td><td className={num}>{drcr(x.balance, p)}</td>
                 </tr>
               ))}
             </Table>
           </>
         ),
-        csv: { header: ["Date", "Voucher No", "Status", "Type", "Account", "Particulars", "Contra account", "Debit", "Credit", "Balance"],
-          rows: [["", "", "", "", "", "Opening balance", "", "", "", d.opening], ...rows.map((x) => [x.date, x.voucher_no, x.status, x.type, x.account?.title, x.narration, x.contra, x.debit, x.credit, x.balance]), ["", "", "", "", "", "Total", "", d.totals.debit, d.totals.credit, d.closing]] },
+        csv: { header: ["Date", "Voucher No", "Status", "Type", "Account", "Particulars", "Debit", "Credit", "Balance"],
+          rows: [["", "", "", "", "", "Opening balance", "", "", d.opening], ...rows.map((x) => [x.date, x.voucher_no, x.status, x.type, x.account?.title, x.narration, x.debit, x.credit, x.balance]), ["", "", "", "", "", "Total", d.totals.debit, d.totals.credit, d.closing]] },
       };
     }
     case "profit-loss": {
@@ -546,7 +546,10 @@ function render(key: string, r: any, p: Preferences): Rendered {
         ) : (
           <div className="mx-auto max-w-[210mm] space-y-6 print:space-y-0">
             <p className="text-sm text-gray-600 print:hidden">{vouchers.length} voucher{vouchers.length === 1 ? "" : "s"}{vouchers.length === 500 ? " (the first 500; narrow the dates for more)" : ""}.</p>
-            {vouchers.map((v) => <div key={v.id} className="shadow print:shadow-none"><VoucherPrint v={{ ...v, organization: r.organization, printed_by: r.printed_by, printed_at: r.printed_at }} prefs={p} /></div>)}
+            {vouchers.map((v) => {
+              const officeLabel = v.office?.address || r.office_address || "";
+              return <div key={v.id} className="shadow print:shadow-none"><VoucherPrint v={{ ...v, organization: r.organization, printed_by: r.printed_by, printed_at: r.printed_at }} prefs={p} officeLabel={officeLabel} officeId={null} /></div>;
+            })}
           </div>
         ),
         csv: { header: ["Voucher No", "Date", "Status", "Type", "Payee", "Account code", "Account", "Particulars", "Debit", "Credit"],

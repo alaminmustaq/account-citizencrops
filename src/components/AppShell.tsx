@@ -1,90 +1,181 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { useLocale, useTranslations, type AbstractIntlMessages } from "next-intl";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  BookOpen, Building2, ChevronDown, CircleHelp, FileBarChart, FolderTree, Gauge, KeyRound, LayoutGrid, LogOut,
-  Menu, Scale, Shield, Users, CalendarRange, History, SlidersHorizontal, ArrowDownToLine, ArrowUpFromLine,
-  ArrowLeftRight, FilePlus2, Upload, Contact, Landmark, Database, Layers,
+  Bell, BookOpen, Building2, CheckCheck, ChevronDown, CircleHelp, FileBarChart, FileSpreadsheet, FolderTree, Gauge, KeyRound, LayoutGrid, Lock, LogOut,
+  Menu, RefreshCw, Scale, Shield, TrendingUp, Users, CalendarRange, History, SlidersHorizontal, ArrowDownToLine, ArrowUpFromLine,
+  ArrowLeftRight, Upload, Landmark, Database, Layers, ShieldCheck,
 } from "lucide-react";
+import { clearNextI18nCacheAction } from "@/i18n/actions";
 import { api } from "@/lib/api";
-import { cx } from "@/lib/format";
+import { approvalTargetHref, type ApprovalSummaryPayload } from "@/lib/approvals";
+import { cx, formatDateTime } from "@/lib/format";
+import { clearClientI18nCache, writeClientI18nCache, type CachedI18n } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
 import { BrandMark } from "./BrandMark";
 import { ChangePasswordDrawer } from "./ChangePasswordDrawer";
 import { useToast } from "./ui";
 
-type NavItem = { label: string; href?: string; icon: React.ComponentType<{ size?: number }>; permission?: string; superAdmin?: boolean; later?: string };
-type NavGroup = { label: string; items: NavItem[] };
+type NavItem = { key: string; label: string; translationKey?: string; href?: string; icon: React.ComponentType<{ size?: number; className?: string }>; permission?: string; permissions?: string[]; superAdmin?: boolean; later?: string };
+type NavGroup = { id: string; label: string; items: NavItem[] };
 
 export const NAV: NavGroup[] = [
-  { label: "", items: [{ label: "Home", href: "/dashboard", icon: Gauge, permission: "dashboard.view" }] },
+  { id: "home", label: "", items: [{ key: "home", label: "Home", href: "/dashboard", icon: Gauge, permission: "dashboard.view" }] },
   {
+    id: "operations",
     label: "Operations",
     items: [
-      { label: "Operation Admin", href: "/operations", icon: LayoutGrid },
-      { label: "Chart of Accounts", href: "/accounts", icon: FolderTree, permission: "accounts.view" },
-      { label: "Opening Balance", href: "/opening-balances", icon: Scale, permission: "opening_balances.view" },
-      { label: "Receive Transaction", href: "/transactions/receive", icon: ArrowDownToLine, permission: "vouchers.view" },
-      { label: "Payment Transaction", href: "/transactions/payment", icon: ArrowUpFromLine, permission: "vouchers.view" },
-      { label: "Transfer Transaction", href: "/transactions/transfer", icon: ArrowLeftRight, permission: "vouchers.view" },
-      { label: "Transaction Entry", href: "/transactions/vouchers", icon: FilePlus2, permission: "vouchers.view" },
-      { label: "Transaction Data Upload", href: "/transactions/upload", icon: Upload, permission: "imports.manage" },
-      { label: "Customer and Supplier Ledgers", href: "/ledgers", icon: Contact, permission: "reports.view" },
+      { key: "operationAdmin", label: "Operation Admin", href: "/operations", icon: LayoutGrid },
+      { key: "chartOfAccounts", label: "Chart of Accounts", href: "/accounts", icon: FolderTree, permission: "accounts.view" },
+      { key: "openingBalance", label: "Opening Balance", href: "/opening-balances", icon: Scale, permission: "opening_balances.view" },
+      { key: "receiveTransaction", label: "Receive Transaction", href: "/transactions/receive", icon: ArrowDownToLine, permission: "transactions.receive.view" },
+      { key: "paymentTransaction", label: "Payment Transaction", href: "/transactions/payment", icon: ArrowUpFromLine, permission: "transactions.payment.view" },
+      { key: "transferTransaction", label: "Transfer Transaction", href: "/transactions/transfer", icon: ArrowLeftRight, permission: "transactions.transfer.view" },
+      { key: "interTransaction", label: "Inter Transaction", href: "/transactions/inter", icon: ArrowLeftRight, permission: "transactions.inter.view" },
+      // { label: "Transaction Entry", href: "/transactions/vouchers", icon: FilePlus2, permission: "transactions.all.view" },
+      { key: "allTransactions", label: "All Transactions", href: "/transactions/all", icon: History, permission: "transactions.all.view" },
+      { key: "transactionDataUpload", label: "Transaction Data Upload", href: "/transactions/upload", icon: Upload, permission: "transactions.upload.view" },
+      { key: "voucherApprovals", label: "Voucher Approvals", href: "/approval-use", icon: ShieldCheck, permission: "vouchers.dynamic_verification" },
+      // { label: "Customer and Supplier Ledgers", href: "/ledgers", icon: Contact, permission: "reports.view" },
     ],
   },
-  { label: "Reports", items: [{ label: "Report Admin", href: "/reports", icon: FileBarChart, permission: "reports.view" }] },
   {
+    id: "reports",
+    label: "Reports",
+    items: [
+      { key: "reportAdmin", label: "Report Admin", href: "/reports", icon: FileBarChart, permission: "reports.view" },
+      { key: "trialBalancePosting", label: "Trial Balance (Posting)", href: "/reports?report=trial-balance-posting", icon: FileSpreadsheet, permission: "reports.view" },
+      { key: "trialBalanceGroup", label: "Trial Balance (Group)", href: "/reports?report=trial-balance-group", icon: Layers, permission: "reports.view" },
+      { key: "profitAndLoss", label: "Profit & Loss", href: "/reports?report=profit-loss", icon: TrendingUp, permission: "reports.view" },
+      { key: "balanceSheet", label: "Balance Sheet", href: "/reports?report=balance-sheet", icon: Scale, permission: "reports.view" },
+      { key: "generalLedger", label: "General Ledger", href: "/reports?report=general-ledger", icon: BookOpen, permission: "reports.view" },
+      // { label: "Customer / Supplier Ledger", href: "/reports?report=party-ledger", icon: Contact, permission: "reports.view" },
+      // { label: "Customer / Supplier Balances", href: "/reports?report=party-balances", icon: Wallet, permission: "reports.view" },
+      { key: "receiveVoucher", label: "Receive Voucher", href: "/reports?report=receive-voucher", icon: ArrowDownToLine, permission: "reports.view" },
+      { key: "paymentVoucher", label: "Payment Voucher", href: "/reports?report=payment-voucher", icon: ArrowUpFromLine, permission: "reports.view" },
+      { key: "transferVoucher", label: "Transfer Voucher", href: "/reports?report=transfer-voucher", icon: ArrowLeftRight, permission: "reports.view" },
+      { key: "interVoucher", label: "Inter Transaction", translationKey: "interTransaction", href: "/reports?report=inter-voucher", icon: ArrowLeftRight, permissions: ["reports.view", "transactions.inter.view"] },
+      { key: "reportChartOfAccounts", label: "Chart of Accounts", href: "/reports?report=chart-of-accounts", icon: FolderTree, permission: "reports.view" },
+    ],
+  },
+  {
+    id: "settings",
     label: "Settings",
     items: [
-      { label: "Configuration", href: "/settings/configuration", icon: SlidersHorizontal, permission: "settings.configuration.manage" },
-      { label: "Master Data", href: "/settings/master-data", icon: Database, permission: "settings.masters.manage" },
-      { label: "Users", href: "/settings/users", icon: Users, permission: "settings.users.manage" },
-      { label: "Roles", href: "/settings/roles", icon: Shield, permission: "settings.roles.manage" },
-      { label: "Offices", href: "/settings/offices", icon: Building2, permission: "settings.offices.manage" },
-      { label: "Office Types", href: "/settings/office-types", icon: Layers, permission: "settings.offices.manage" },
-      { label: "Fiscal Years", href: "/settings/fiscal-years", icon: CalendarRange, permission: "fiscal_years.manage" },
-      { label: "Audit Log", href: "/settings/audit-log", icon: History, permission: "audit_logs.view" },
+      { key: "configuration", label: "Configuration", href: "/settings/configuration", icon: SlidersHorizontal, permission: "settings.configuration.manage" },
+      { key: "masterData", label: "Master Data", href: "/settings/master-data", icon: Database, permission: "settings.masters.manage" },
+      { key: "users", label: "Users", href: "/settings/users", icon: Users, permission: "settings.users.manage" },
+      { key: "roles", label: "Roles", href: "/settings/roles", icon: Shield, permission: "settings.roles.manage" },
+      { key: "offices", label: "Offices", href: "/settings/offices", icon: Building2, permission: "settings.offices.manage" },
+      { key: "officeTypes", label: "Office Types", href: "/settings/office-types", icon: Layers, permission: "settings.offices.manage" },
+      { key: "fiscalYears", label: "Fiscal Years", href: "/settings/fiscal-years", icon: CalendarRange, permission: "fiscal_years.manage" },
+      { key: "fiscalYearClosing", label: "Fiscal Year Closing", href: "/settings/fiscal-year-closing", icon: Lock, permission: "fiscal_years.manage" },
+      { key: "auditLog", label: "Audit Log", href: "/settings/audit-log", icon: History, permission: "audit_logs.view" },
     ],
   },
-  { label: "Platform", items: [{ label: "Organizations", href: "/admin/organizations", icon: Landmark, superAdmin: true }] },
+  { id: "platform", label: "Platform", items: [{ key: "organizations", label: "Organizations", href: "/admin/organizations", icon: Landmark, superAdmin: true }] },
 ];
 
+function isNavItemActive(href: string | undefined, pathname: string, reportParam: string | null) {
+  if (!href) return false;
+  if (href.includes("?")) {
+    const current = reportParam ? `${pathname}?report=${reportParam}` : pathname;
+    return current === href;
+  }
+  if (href === "/reports") {
+    return pathname === "/reports" && !reportParam;
+  }
+  return pathname === href || pathname.startsWith(href + "/");
+}
+
 export function useNav() {
+  const tSidebar = useTranslations("Sidebar");
   const { me, can } = useSession();
   return useMemo(
     () =>
       NAV.map((g) => ({
         ...g,
-        items: g.items.filter((i) => (i.superAdmin ? me.user.is_super_admin : !i.permission || can(i.permission))),
+        label: g.label ? tSidebar(`groups.${g.id}`) : "",
+        items: g.items
+          .filter((i) => (i.superAdmin ? me.user.is_super_admin : (!i.permission || can(i.permission)) && (!i.permissions || i.permissions.every(can))))
+          .map((i) => ({ ...i, label: tSidebar(`items.${i.translationKey ?? i.key}`) })),
       }))
         // The hub is only useful when at least one operation is visible.
-        .map((g) => (g.label === "Operations" && g.items.length === 1 ? { ...g, items: [] } : g))
+        .map((g) => (g.id === "operations" && g.items.length === 1 ? { ...g, items: [] } : g))
         .filter((g) => g.items.length > 0),
-    [me, can],
+    [me, can, tSidebar],
   );
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { me } = useSession();
+  const tOffice = useTranslations("NavOffice");
+  const locale = useLocale() || "en";
+  const { me, can } = useSession();
   const nav = useNav();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const reportParam = searchParams.get("report");
   const router = useRouter();
   const queryClient = useQueryClient();
   const toast = useToast();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [menu, setMenu] = useState<"user" | "help" | null>(null);
+  const [openGroup, setOpenGroup] = useState<string | null>(() => {
+    const active = nav.find((g) => g.label && g.items.some((i) => isNavItemActive(i.href, pathname, reportParam)));
+    return active?.id ?? "operations";
+  });
+  const [menu, setMenu] = useState<"user" | "help" | "notifications" | null>(null);
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [clearingCache, setClearingCache] = useState(false);
   const branding = me.branding;
 
-  const current = nav.flatMap((g) => g.items).find((i) => i.href && pathname.startsWith(i.href));
+  const canDynamicVerification = can("vouchers.dynamic_verification");
+  const seenStorageKey = `acct_notif_seen_${me.organization?.id ?? 0}_${me.user.id}`;
+  const [seenNotificationId, setSeenNotificationId] = useState<number>(0);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const raw = window.localStorage.getItem(seenStorageKey);
+    const parsed = raw ? Number(raw) : 0;
+    setSeenNotificationId(Number.isFinite(parsed) ? parsed : 0);
+  }, [seenStorageKey]);
+
+  const approvalSummary = useQuery({
+    queryKey: ["approval-summary", me.organization?.id ?? 0, me.user.id],
+    queryFn: () => api<{ data: ApprovalSummaryPayload }>("/approval-use/summary").then((r) => r.data),
+    enabled: canDynamicVerification && Boolean(me.organization),
+    refetchInterval: 30_000,
+  });
+
+  const notifications = approvalSummary.data?.notifications ?? [];
+  const myPendingCount = approvalSummary.data?.counts.my_pending ?? 0;
+  const unreadFeedCount = notifications.filter((n) => n.id > seenNotificationId).length;
+  const bellBadgeCount = Math.max(myPendingCount, unreadFeedCount);
+
+  function markNotificationsSeen(targetId?: number) {
+    const latestId = targetId ?? (notifications[0]?.id ?? 0);
+    if (latestId <= seenNotificationId) return;
+    setSeenNotificationId(latestId);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(seenStorageKey, String(latestId));
+    }
+  }
+
+  const current = nav.flatMap((g) => g.items).find((i) => isNavItemActive(i.href, pathname, reportParam));
   useEffect(() => {
     document.title = `${current?.label ?? "Home"} | ${branding.app_name}`;
   }, [current, branding.app_name]);
-  useEffect(() => setMobileOpen(false), [pathname]);
+  useEffect(() => setMobileOpen(false), [pathname, reportParam]);
+  useEffect(() => {
+    const active = nav.find((g) => g.label && g.items.some((i) => isNavItemActive(i.href, pathname, reportParam)));
+    if (active) {
+      setOpenGroup(active.id);
+    }
+  }, [nav, pathname, reportParam]);
 
   async function signOut() {
     try {
@@ -114,52 +205,146 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   }
 
+  async function handleClearCache() {
+    if (clearingCache) return;
+    setClearingCache(true);
+    try {
+      clearClientI18nCache();
+
+      const backendResult = await api<{
+        message?: string;
+        locale?: string;
+        version?: string;
+        messages?: AbstractIntlMessages;
+      }>("/cache/clear", { method: "POST", body: { locale } });
+
+      await clearNextI18nCacheAction(locale).catch(() => undefined);
+
+      if (backendResult?.messages && Object.keys(backendResult.messages).length > 0) {
+        const entry: CachedI18n = {
+          locale: backendResult.locale ?? locale,
+          version: backendResult.version ?? "",
+          messages: backendResult.messages,
+          cachedAt: Date.now(),
+        };
+        writeClientI18nCache(entry);
+        queryClient.setQueryData<CachedI18n>(["i18n", locale], entry);
+      } else {
+        await queryClient.refetchQueries({ queryKey: ["i18n", locale] });
+      }
+
+      await queryClient.invalidateQueries({
+        predicate: (query) => query.queryKey[0] !== "i18n",
+      });
+      router.refresh();
+      toast.success(tOffice("cacheCleared"));
+    } catch (e) {
+      toast.error(e);
+    } finally {
+      setClearingCache(false);
+    }
+  }
+
   const sidebar = (
-    <nav className="flex h-full flex-col gap-4 overflow-y-auto px-2 py-4" aria-label="Main">
-      {nav.map((group) => (
-        <div key={group.label || "home"}>
-          {group.label && !collapsed && (
-            <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400">{group.label}</p>
-          )}
-          <ul className="space-y-0.5">
-            {group.items.map((item) => {
-              const Icon = item.icon;
-              const active = item.href && (pathname === item.href || pathname.startsWith(item.href + "/"));
-              const content = (
-                <>
-                  <Icon size={17} />
-                  {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
-                  {!collapsed && item.later && <span className="badge bg-gray-100 text-[10px] text-gray-500">{item.later}</span>}
-                </>
-              );
-              return (
-                <li key={item.label}>
-                  {item.href ? (
-                    <Link
-                      href={item.href}
-                      title={collapsed ? item.label : undefined}
-                      className={cx(
-                        "flex items-center gap-2.5 rounded-md px-3 py-2 text-sm",
-                        active ? "bg-brand-50 font-semibold text-brand-800" : "text-gray-700 hover:bg-gray-100",
-                      )}
-                      aria-current={active ? "page" : undefined}
-                    >
-                      {content}
-                    </Link>
-                  ) : (
-                    <span
-                      className="flex cursor-not-allowed items-center gap-2.5 rounded-md px-3 py-2 text-sm text-gray-400"
-                      title={`${item.label}: coming in ${item.later}`}
-                    >
-                      {content}
-                    </span>
+    <nav className="flex h-full flex-col gap-2.5 overflow-y-auto px-2 py-4" aria-label="Main">
+      {nav.map((group) => {
+        const hasParent = Boolean(group.label);
+        const isOpen = !hasParent || openGroup === group.id;
+        const expanded = collapsed || isOpen;
+        const isChildIndented = hasParent && !collapsed;
+        const hasActiveChild = hasParent && group.items.some((i) => isNavItemActive(i.href, pathname, reportParam));
+        return (
+          <div key={group.id}>
+            {hasParent && !collapsed && (
+              <button
+                type="button"
+                onClick={() => setOpenGroup((prev) => (prev === group.id ? null : group.id))}
+                className={cx(
+                  "flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-xs font-bold uppercase tracking-wider transition-colors duration-200",
+                  hasActiveChild
+                    ? "bg-brand-50/70 text-brand-900"
+                    : isOpen
+                      ? "bg-gray-100/80 text-gray-800"
+                      : "text-gray-600 hover:bg-gray-100 hover:text-gray-900",
+                )}
+                aria-expanded={isOpen}
+              >
+                <span>{group.label}</span>
+                <ChevronDown size={14} className={cx("transition-transform duration-200", isOpen ? "rotate-0" : "-rotate-90")} />
+              </button>
+            )}
+            <div
+              className={cx(
+                "grid transition-[grid-template-rows,opacity] duration-200 ease-in-out",
+                expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+              )}
+              aria-hidden={!expanded}
+            >
+              <div className="min-h-0 overflow-hidden">
+                <ul
+                  className={cx(
+                    "space-y-0.5",
+                    isChildIndented && "ml-3.5 mt-1.5 border-l border-gray-200 pl-2.5",
                   )}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
+                >
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = isNavItemActive(item.href, pathname, reportParam);
+                    const content = (
+                      <>
+                        <Icon
+                          size={isChildIndented ? 15 : 17}
+                          className={cx("shrink-0", active ? "text-brand-700" : isChildIndented ? "text-gray-400" : undefined)}
+                        />
+                        {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
+                        {!collapsed && item.href === "/approval-use" && myPendingCount > 0 && (
+                          <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800 tabular">
+                            {myPendingCount}
+                          </span>
+                        )}
+                        {!collapsed && item.later && <span className="badge bg-gray-100 text-[10px] text-gray-500">{item.later}</span>}
+                      </>
+                    );
+                    return (
+                      <li key={item.href ?? item.label}>
+                        {item.href ? (
+                          <Link
+                            href={item.href}
+                            tabIndex={expanded ? undefined : -1}
+                            title={collapsed ? item.label : undefined}
+                            className={cx(
+                              "flex items-center gap-2.5 rounded-md transition-colors duration-150",
+                              isChildIndented ? "px-2.5 py-1.5 text-[13px]" : "px-3 py-2 text-sm font-medium",
+                              active
+                                ? "bg-brand-50 font-semibold text-brand-800"
+                                : isChildIndented
+                                  ? "text-gray-600 hover:bg-gray-100 hover:text-gray-900"
+                                  : "text-gray-700 hover:bg-gray-100",
+                            )}
+                            aria-current={active ? "page" : undefined}
+                          >
+                            {content}
+                          </Link>
+                        ) : (
+                          <span
+                            className={cx(
+                              "flex cursor-not-allowed items-center gap-2.5 rounded-md text-gray-400",
+                              isChildIndented ? "px-2.5 py-1.5 text-[13px]" : "px-3 py-2 text-sm",
+                            )}
+                            title={`${item.label}: coming in ${item.later}`}
+                          >
+                            {content}
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </div>
+          </div>
+        );
+      })}
     </nav>
   );
 
@@ -187,7 +372,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 className="rounded-md border border-white/30 bg-brand-800 px-2.5 py-1 text-xs font-medium text-white sm:text-sm"
                 value={me.office_id ?? ""}
                 onChange={(e) => switchContext(me.organization!.id, Number(e.target.value))}
-                aria-label="Office"
+                aria-label={tOffice("officeSwitcherLabel")}
               >
                 {me.offices.map((o) => (
                   <option key={o.id} value={o.id}>
@@ -207,6 +392,117 @@ export function AppShell({ children }: { children: ReactNode }) {
               })()
             )
           )}
+
+          {canDynamicVerification && me.organization && (
+            <div className="relative">
+              <button
+                type="button"
+                className="relative flex items-center justify-center rounded-md p-2 hover:bg-white/10"
+                onClick={() => setMenu(menu === "notifications" ? null : "notifications")}
+                aria-label="Notifications"
+                title="Approval notifications"
+              >
+                <Bell size={19} />
+                {bellBadgeCount > 0 && (
+                  <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-bold text-gray-900 tabular shadow-xs">
+                    {bellBadgeCount > 99 ? "99+" : bellBadgeCount}
+                  </span>
+                )}
+              </button>
+              {menu === "notifications" && (
+                <Dropdown onClose={() => setMenu(null)} widthClass="w-80 sm:w-96">
+                  <div className="flex items-center justify-between border-b border-gray-100 px-3 py-2">
+                    <div>
+                      <p className="text-sm font-semibold text-gray-900">Notifications</p>
+                      <p className="text-[11px] text-gray-500">
+                        {myPendingCount > 0
+                          ? `${myPendingCount} pending your approval`
+                          : "No pending approvals"}
+                      </p>
+                    </div>
+                    {unreadFeedCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => markNotificationsSeen()}
+                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50"
+                      >
+                        <CheckCheck size={13} /> Mark read
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="max-h-80 overflow-y-auto divide-y divide-gray-100">
+                    {approvalSummary.isLoading ? (
+                      <p className="px-3 py-4 text-center text-xs text-gray-500">Loading notifications...</p>
+                    ) : notifications.length === 0 ? (
+                      <p className="px-3 py-6 text-center text-xs text-gray-500">No approval notifications yet.</p>
+                    ) : (
+                      notifications.map((n) => {
+                        const isUnread = n.id > seenNotificationId;
+                        const href = approvalTargetHref(n, can);
+                        return (
+                          <button
+                            key={n.id}
+                            type="button"
+                            onClick={() => {
+                              markNotificationsSeen(n.id);
+                              setMenu(null);
+                              router.push(href);
+                            }}
+                            className={cx(
+                              "flex w-full flex-col gap-0.5 px-3 py-2.5 text-left transition hover:bg-gray-50",
+                              (isUnread || n.is_my_turn) && "bg-amber-50/40",
+                            )}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-medium text-gray-900">{n.message}</span>
+                              {(isUnread || n.is_my_turn) && (
+                                <span
+                                  className={cx(
+                                    "h-2 w-2 shrink-0 rounded-full",
+                                    n.is_my_turn ? "bg-amber-500" : "bg-brand-600",
+                                  )}
+                                />
+                              )}
+                            </div>
+                            {n.remarks && (
+                              <p className="line-clamp-1 text-[11px] text-gray-600">{n.remarks}</p>
+                            )}
+                            <div className="flex items-center justify-between text-[11px] text-gray-400">
+                              <span className="capitalize">{n.action.replace("_", " ")}</span>
+                              {n.created_at && <span>{formatDateTime(n.created_at, me.preferences)}</span>}
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  <div className="border-t border-gray-100 bg-gray-50 px-3 py-2 text-center">
+                    <Link
+                      href="/approval-use"
+                      onClick={() => setMenu(null)}
+                      className="text-xs font-medium text-brand-700 hover:underline"
+                    >
+                      Open Voucher Approvals
+                    </Link>
+                  </div>
+                </Dropdown>
+              )}
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="flex items-center gap-1.5 rounded-md border border-white/25 bg-brand-800/70 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-60"
+            onClick={handleClearCache}
+            disabled={clearingCache}
+            aria-label={tOffice("clearCache")}
+            title={tOffice("clearCacheTitle")}
+          >
+            <RefreshCw size={15} className={cx(clearingCache && "animate-spin")} />
+            <span className="hidden sm:inline">{tOffice("clearCache")}</span>
+          </button>
 
           <div className="relative">
             <button className="flex items-center gap-1 rounded-md p-2 hover:bg-white/10" onClick={() => setMenu(menu === "help" ? null : "help")} aria-label="Help">
@@ -265,7 +561,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
 
       <div className="flex flex-1">
-        <aside className={cx("hidden shrink-0 print:!hidden border-r border-gray-200 bg-white md:block", collapsed ? "w-16" : "w-64")}>
+        <aside className={cx("hidden shrink-0 print:!hidden border-r border-gray-200 bg-white transition-[width] duration-200 md:block", collapsed ? "w-16" : "w-64")}>
           <div className="sticky top-14 h-[calc(100vh-3.5rem)]">{sidebar}</div>
         </aside>
         {mobileOpen && (
@@ -296,7 +592,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-function Dropdown({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+function Dropdown({
+  children,
+  onClose,
+  widthClass = "w-64",
+}: {
+  children: ReactNode;
+  onClose: () => void;
+  widthClass?: string;
+}) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -305,7 +609,12 @@ function Dropdown({ children, onClose }: { children: ReactNode; onClose: () => v
   return (
     <>
       <div className="fixed inset-0 z-30" onClick={onClose} />
-      <div className="absolute right-0 z-40 mt-1 w-64 overflow-hidden rounded-md border border-gray-200 bg-white py-1 text-gray-800 shadow-lg">
+      <div
+        className={cx(
+          "absolute right-0 z-40 mt-1 overflow-hidden rounded-md border border-gray-200 bg-white py-1 text-gray-800 shadow-lg",
+          widthClass,
+        )}
+      >
         {children}
       </div>
     </>
@@ -347,4 +656,3 @@ function OrganizationPicker({ onPick }: { onPick: (id: number) => void }) {
     </div>
   );
 }
-

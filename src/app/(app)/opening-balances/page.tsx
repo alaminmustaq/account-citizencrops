@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, ChevronsDownUp, ChevronsUpDown, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -20,11 +21,13 @@ type Balances = {
 
 export default function OpeningBalancesPage() {
   const { me, can } = useSession();
+  const tOffice = useTranslations("OfficeCommon");
   const toast = useToast();
   const queryClient = useQueryClient();
   const accounts = useAccounts();
   const years = useFiscalYears();
-  const [officeId, setOfficeId] = useState<number | null>(me.office_id);
+  const hasMultipleOffices = me.offices.length > 1;
+  const [officeId, setOfficeId] = useState<number | null>(hasMultipleOffices ? null : me.office_id);
   const [yearId, setYearId] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
@@ -45,8 +48,8 @@ export default function OpeningBalancesPage() {
 
   // Opening balances apply to balance sheet heads only: assets, liabilities and equity (classes 1 to 3).
   const index = useMemo(
-    () => buildIndex((accounts.data ?? []).filter((a) => a.class <= 3 && (!a.office_id || !officeId || a.office_id === officeId))),
-    [accounts.data, officeId],
+    () => buildIndex((accounts.data ?? []).filter((a) => a.class <= 3)),
+    [accounts.data],
   );
 
   // Rolled-up balance per node, shown on the node's normal side (FR-OB-04).
@@ -119,8 +122,17 @@ export default function OpeningBalancesPage() {
       />
 
       <div className="card mb-4 grid grid-cols-1 gap-3 p-4 sm:grid-cols-3">
-        <Field label="Office" htmlFor="office">
-          <select id="office" className="input" value={officeId ?? ""} onChange={(e) => setOfficeId(Number(e.target.value))} disabled={me.offices.length <= 1} title={me.offices.length <= 1 ? "You have access to this office only" : undefined}>
+        <Field label={tOffice("office")} required={hasMultipleOffices} htmlFor="office">
+          <select
+            id="office"
+            required
+            className="input"
+            value={officeId ?? ""}
+            onChange={(e) => setOfficeId(e.target.value ? Number(e.target.value) : null)}
+            disabled={!hasMultipleOffices}
+            title={!hasMultipleOffices ? tOffice("singleOfficeOnly") : undefined}
+          >
+            {hasMultipleOffices && <option value="">Select {tOffice("office")}</option>}
             {me.offices.map((o) => (
               <option key={o.id} value={o.id}>{o.name}</option>
             ))}
@@ -170,7 +182,11 @@ export default function OpeningBalancesPage() {
           </button>
         </div>
         <div className="max-h-[calc(100vh-22rem)] overflow-y-auto p-2">
-          {accounts.isLoading || balances.isLoading ? (
+          {!officeId ? (
+            <p className="py-10 text-center text-sm text-gray-500">
+              Select {tOffice("office").toLowerCase()} to view and edit opening balances.
+            </p>
+          ) : accounts.isLoading || balances.isLoading ? (
             <Spinner />
           ) : accounts.error || balances.error ? (
             <ErrorBox error={accounts.error ?? balances.error} />
@@ -182,13 +198,27 @@ export default function OpeningBalancesPage() {
               search={search}
               selectedId={editing?.id}
               onSelect={open}
-              renderExtra={(a) => {
+              renderInline={(a) => {
                 const value = signed(a);
-                return value ? (
-                  <span className={cx("tabular whitespace-nowrap text-sm", a.is_posting ? "text-gray-800" : "font-semibold text-gray-900")}>
-                    {formatAmount(value, me.preferences)}
+                if (!value) return null;
+                const formatted =
+                  value < 0
+                    ? `-${formatAmount(Math.abs(value), me.preferences)}`
+                    : formatAmount(value, me.preferences);
+                return (
+                  <span
+                    className={cx(
+                      "ml-1.5 inline-flex items-center rounded px-1.5 py-0.5 text-xs font-semibold tabular",
+                      value < 0
+                        ? "bg-amber-100 text-amber-900 ring-1 ring-amber-200"
+                        : a.is_posting
+                        ? "bg-brand-100 text-brand-900 ring-1 ring-brand-600/20"
+                        : "bg-brand-700 text-white",
+                    )}
+                  >
+                    ({formatted})
                   </span>
-                ) : null;
+                );
               }}
             />
           )}

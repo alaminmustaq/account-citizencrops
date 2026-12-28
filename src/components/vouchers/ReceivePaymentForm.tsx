@@ -1,10 +1,11 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { AccountPicker } from "@/components/AccountPicker";
-import { Drawer, ErrorBox, Field, SaveButton, Spinner, useToast } from "@/components/ui";
+import { DateInput, Drawer, ErrorBox, Field, SaveButton, Spinner, useToast } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { cx, formatNumber } from "@/lib/format";
 import { useSession } from "@/lib/session";
@@ -34,8 +35,9 @@ const HEADER_LABEL: Record<string, Record<number, string>> = {
   payment: { 12: "Cash Credit A/C No.", 14: "Bank Credit A/C No.", 16: "Payable Credit A/C No." },
 };
 
-export function ReceivePaymentForm({ module, voucherId, onClose, onSaved }: { module: "receive" | "payment"; voucherId: number | null; onClose: () => void; onSaved: (v: Voucher) => void }) {
-  const { me } = useSession();
+export function ReceivePaymentForm({ module, voucherId, scope, onClose, onSaved }: { module: "receive" | "payment"; voucherId: number | null; scope?: "all"; onClose: () => void; onSaved: (v: Voucher) => void }) {
+  const { me, can } = useSession();
+  const tOffice = useTranslations("OfficeCommon");
   const toast = useToast();
   const queryClient = useQueryClient();
   const isReceive = module === "receive";
@@ -43,12 +45,14 @@ export function ReceivePaymentForm({ module, voucherId, onClose, onSaved }: { mo
   const types = useTypes();
   const deductionTypes = useDeductionTypes();
   const costCenters = useCostCenters();
-  const existing = useQuery({ queryKey: ["voucher", voucherId], queryFn: () => api<{ data: Voucher }>(`/vouchers/${voucherId}`).then((r) => r.data), enabled: !!voucherId });
+  const existing = useQuery({ queryKey: ["voucher", voucherId, scope ?? "module"], queryFn: () => api<{ data: Voucher }>(`/vouchers/${voucherId}`, { query: scope ? { scope } : undefined }).then((r) => r.data), enabled: !!voucherId });
 
   const [h, setH] = useState<Header>({
     voucher_date: today(), transaction_definition_id: "", transaction_type_id: "", header_account_id: null, payee_type: "", payee_id: "",
     work_order_no: "", instrument_type: "", instrument_no: "", instrument_date: "", ref_advice_no: "", narration: "", remarks: "",
   });
+  const hasMultipleOffices = me.offices.length > 1;
+  const [officeId, setOfficeId] = useState(hasMultipleOffices ? "" : String(me.office_id ?? me.offices[0]?.id ?? ""));
   const [lines, setLines] = useState<Line[]>([newLine()]);
   const [deductions, setDeductions] = useState<Deduction[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -58,6 +62,7 @@ export function ReceivePaymentForm({ module, voucherId, onClose, onSaved }: { mo
   useEffect(() => {
     const v = existing.data;
     if (!v || loaded) return;
+    setOfficeId(String(v.office_id));
     setH({
       voucher_date: v.voucher_date, transaction_definition_id: String(v.transaction_definition?.id ?? ""), transaction_type_id: String(v.transaction_type?.id ?? ""),
       header_account_id: v.header_account?.id ?? null, payee_type: v.payee_type ?? "", payee_id: String(v.payee?.id ?? ""), work_order_no: v.work_order_no ?? "",
@@ -80,7 +85,7 @@ export function ReceivePaymentForm({ module, voucherId, onClose, onSaved }: { mo
   // A header error clears as soon as the user changes the header.
   useEffect(() => {
     setErrors((e) => (Object.keys(e).some((k) => !k.includes(".")) ? Object.fromEntries(Object.entries(e).filter(([k]) => k.includes("."))) : e));
-  }, [h]);
+  }, [h, officeId]);
 
   // const definition = definitions.data?.find((d) => String(d.id) === h.transaction_definition_id);
   const definition = true;
@@ -102,11 +107,10 @@ export function ReceivePaymentForm({ module, voucherId, onClose, onSaved }: { mo
     return [] as number[];
   }, [definition]);
   const lineAccounts = usePostingAccounts(lineIds.length ? lineIds : null);
-  const isCashBank = (a: { code: string }) => a.code.startsWith("1-1-10-") || a.code.startsWith("1-1-11-");
-  const filteredLineAccounts = useMemo(() => {
-    if (!isReceive) return lineAccounts.accounts;
-    return lineAccounts.accounts.filter((a) => !isCashBank(a));
-  }, [isReceive, lineAccounts.accounts]);
+  const filteredLineAccounts = useMemo(
+    () => (h.header_account_id !== null ? lineAccounts.accounts.filter((a) => a.id !== h.header_account_id) : lineAccounts.accounts),
+    [lineAccounts.accounts, h.header_account_id],
+  );
   const allPosting = usePostingAccounts(null);
   const payees = usePayees(h.payee_type || null);
 
@@ -133,10 +137,16 @@ export function ReceivePaymentForm({ module, voucherId, onClose, onSaved }: { mo
   const setDed = (key: number, patch: Partial<Deduction>) => setDeductions((ds) => ds.map((d) => (d.key === key ? { ...d, ...patch } : d)));
 
   async function save() {
+    if (!officeId) {
+      setErrors((e) => ({ ...e, office_id: `Select ${tOffice("office").toLowerCase()}.` }));
+      return;
+    }
     setBusy(true);
     setErrors({});
     const body = {
       ...h,
+      ...(scope ? { scope } : {}),
+      office_id: officeId ? Number(officeId) : null,
       transaction_definition_id: h.transaction_definition_id || null,
       transaction_type_id: h.transaction_type_id || null,
       payee_type: h.payee_type || null,
@@ -154,7 +164,8 @@ export function ReceivePaymentForm({ module, voucherId, onClose, onSaved }: { mo
         : await api<{ data: Voucher }>(`/vouchers/${module}`, { method: "POST", body });
       await queryClient.invalidateQueries({ queryKey: ["vouchers"] });
       queryClient.invalidateQueries({ queryKey: ["voucher", r.data.id] });
-      toast.success(`Voucher ${r.data.voucher_no} saved as draft.`);
+      if (r.data.status === "verified") queryClient.invalidateQueries({ queryKey: ["kpis"] });
+      toast.success(`Voucher ${r.data.voucher_no} ${r.data.status === "verified" ? "saved and verified." : "saved as draft."}`);
       onSaved(r.data);
     } catch (e) {
       if (e instanceof ApiError && Object.keys(e.errors).length) setErrors(fieldErrors(e.errors));
@@ -176,12 +187,34 @@ export function ReceivePaymentForm({ module, voucherId, onClose, onSaved }: { mo
       {!loaded || definitions.isLoading || types.isLoading ? <Spinner /> : (
         <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); save(); }}>
           {existing.data?.rejection_reason && <ErrorBox error={new Error(`Rejected: ${existing.data.rejection_reason}`)} />}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <Field label="Office"><p className="py-2 text-sm">{me.offices.find((o) => o.id === me.office_id)?.name}</p></Field>
-            <Field label="Txn. date" required error={errors.voucher_date} htmlFor="v-date">
-              <input id="v-date" type="date" className={cx("input", errors.voucher_date && "input-error")} value={h.voucher_date} onChange={(e) => setH({ ...h, voucher_date: e.target.value })} />
-            </Field>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             <Field label="Voucher No"><p className="py-2 text-sm text-gray-600">{existing.data?.voucher_no ?? "Assigned when saved"}</p></Field>
+            <Field label={tOffice("office")} required error={errors.office_id} htmlFor="v-office">
+              {hasMultipleOffices ? (
+                <select
+                  id="v-office"
+                  required
+                  className={cx("input", errors.office_id && "input-error")}
+                  value={officeId}
+                  onChange={(e) => setOfficeId(e.target.value)}
+                >
+                  <option value="">Select {tOffice("office")}</option>
+                  {me.offices.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}{o.is_head_office ? ` (${tOffice("headOffice")})` : ""}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <p className="py-2 text-sm">
+                  {me.offices.find((o) => o.id === (existing.data?.office_id ?? Number(officeId)))?.name}
+                </p>
+              )}
+            </Field>
+            <Field label="Txn. date" required error={errors.voucher_date} htmlFor="v-date">
+              <DateInput id="v-date" className={cx(errors.voucher_date && "input-error")} value={h.voucher_date} onChange={(v) => setH({ ...h, voucher_date: v })} />
+            </Field>
+
 
             {/* <Field label="Transaction" required error={errors.transaction_definition_id} htmlFor="v-def">
               <select id="v-def" className={cx("input", errors.transaction_definition_id && "input-error")} value={h.transaction_definition_id} onChange={(e) => {
@@ -198,10 +231,17 @@ export function ReceivePaymentForm({ module, voucherId, onClose, onSaved }: { mo
                 {allowedTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select>
             </Field>
-            <Field label={headerLabel} required error={errors.header_account_id} htmlFor="v-head">
-              <AccountPicker id="v-head" accounts={headerAccounts.accounts} value={h.header_account_id} onChange={(id) => setH({ ...h, header_account_id: id })} disabled={!type} invalid={!!errors.header_account_id} placeholder={type ? "Choose account" : "Choose a transaction type first"} />
-            </Field>
-            {/* 
+            <div className="sm:col-span-2">
+              <Field label={headerLabel} required error={errors.header_account_id} htmlFor="v-head">
+                <AccountPicker id="v-head" accounts={headerAccounts.accounts} value={h.header_account_id} onChange={(id) => {
+                  setH({ ...h, header_account_id: id });
+                  if (id !== null) {
+                    setLines((ls) => ls.map((l) => (l.account_id === id ? { ...l, account_id: null } : l)));
+                  }
+                }} disabled={!type} invalid={!!errors.header_account_id} placeholder={type ? "Choose account" : "Choose a transaction type first"} />
+              </Field>
+            </div>
+            {/*
             <Field label={isReceive ? "Receive from" : "Payee type"} error={errors.payee_type} htmlFor="v-ptype">
               <select id="v-ptype" className="input" value={h.payee_type} onChange={(e) => setH({ ...h, payee_type: e.target.value, payee_id: "" })}>
                 <option value="">None</option>
@@ -220,24 +260,30 @@ export function ReceivePaymentForm({ module, voucherId, onClose, onSaved }: { mo
 
             {type?.show_instrument && (
               <>
-                <Field label="Instrument type" htmlFor="v-itype">
-                  <select id="v-itype" className="input" value={h.instrument_type} onChange={(e) => setH({ ...h, instrument_type: e.target.value })}>
-                    <option value="">Select</option>
-                    {INSTRUMENTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                  </select>
-                </Field>
-                <Field label={h.instrument_type === "cheque" ? "Cheque No." : "Instrument No."} htmlFor="v-ino">
-                  <input id="v-ino" className="input" maxLength={50} value={h.instrument_no} onChange={(e) => setH({ ...h, instrument_no: e.target.value })} />
-                </Field>
-                <Field label="Instrument date" error={errors.instrument_date} htmlFor="v-idate">
-                  <input id="v-idate" type="date" className="input" value={h.instrument_date} onChange={(e) => setH({ ...h, instrument_date: e.target.value })} />
-                </Field>
+                {can("vouchers.instrument_type") && (
+                  <Field label="Instrument type" htmlFor="v-itype">
+                    <select id="v-itype" className="input" value={h.instrument_type} onChange={(e) => setH({ ...h, instrument_type: e.target.value })}>
+                      <option value="">Select</option>
+                      {INSTRUMENTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                    </select>
+                  </Field>
+                )}
+                {can("vouchers.instrument_no") && (
+                  <Field label={h.instrument_type === "cheque" ? "Cheque No." : "Instrument No."} htmlFor="v-ino">
+                    <input id="v-ino" className="input" maxLength={50} value={h.instrument_no} onChange={(e) => setH({ ...h, instrument_no: e.target.value })} />
+                  </Field>
+                )}
+                {can("vouchers.instrument_date") && (
+                  <Field label="Instrument date" error={errors.instrument_date} htmlFor="v-idate">
+                    <DateInput id="v-idate" value={h.instrument_date} onChange={(v) => setH({ ...h, instrument_date: v })} />
+                  </Field>
+                )}
               </>
             )}
             {/* <Field label="Ref. Advice No." htmlFor="v-ref">
               <input id="v-ref" className="input" maxLength={50} value={h.ref_advice_no} onChange={(e) => setH({ ...h, ref_advice_no: e.target.value })} />
             </Field> */}
-            <div className="sm:col-span-1">
+            <div className={type?.show_instrument ? "sm:col-span-3" : "sm:col-span-3 lg:col-span-6"}>
               <Field label="Narration" htmlFor="v-rem">
                 <input id="v-rem" className="input" maxLength={1000} value={h.narration} onChange={(e) => setH({ ...h, narration: e.target.value, remarks: e.target.value })} />
               </Field>
@@ -254,11 +300,14 @@ export function ReceivePaymentForm({ module, voucherId, onClose, onSaved }: { mo
                   {/* <th className="min-w-44">Particulars *</th> */}
                   <th className="w-36 text-right">Amount ({lineSide}) *</th><th className="w-36">Cost center</th><th className="w-10" /></tr></thead>
                 <tbody className="divide-y divide-gray-100">
-                  {lines.map((l, i) => (
+                  {lines.map((l, i) => {
+                    const otherLineIds = new Set(lines.filter((x) => x.key !== l.key && x.account_id != null).map((x) => x.account_id as number));
+                    const rowAccounts = otherLineIds.size ? filteredLineAccounts.filter((a) => a.id === l.account_id || !otherLineIds.has(a.id)) : filteredLineAccounts;
+                    return (
                     <tr key={l.key} className="align-top">
                       <td><input className="input py-1.5" maxLength={30} value={l.bill_voucher_no} onChange={(e) => setLine(l.key, { bill_voucher_no: e.target.value })} aria-label="Bill voucher no" /></td>
                       <td>
-                        <AccountPicker compact accounts={filteredLineAccounts} value={l.account_id} onChange={(id) => setLine(l.key, { account_id: id })} invalid={!!errors[`lines.${i}.account_id`]} />
+                        <AccountPicker compact accounts={rowAccounts} value={l.account_id} onChange={(id) => setLine(l.key, { account_id: id })} invalid={!!errors[`lines.${i}.account_id`]} />
                         {errors[`lines.${i}.account_id`] && <p className="mt-0.5 text-xs text-red-600">{errors[`lines.${i}.account_id`]}</p>}
                       </td>
                       {/* <td>
@@ -278,7 +327,8 @@ export function ReceivePaymentForm({ module, voucherId, onClose, onSaved }: { mo
                       </td>
                       <td><button type="button" className="btn btn-ghost p-1.5" onClick={() => setLines((ls) => (ls.length > 1 ? ls.filter((x) => x.key !== l.key) : [newLine()]))} aria-label="Remove row"><Trash2 size={15} /></button></td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
                 <tfoot>
                   <tr className="bg-gray-50">

@@ -1,17 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { NAV, useNav } from "@/components/AppShell";
+import { useNav } from "@/components/AppShell";
 import { PageHeader } from "@/components/ui";
 
 export default function OperationsPage() {
   const nav = useNav();
-  const visible = new Set(nav.flatMap((g) => g.items.map((i) => i.label)));
-  const items = NAV.find((g) => g.label === "Operations")!.items.filter((i) => i.href !== "/operations" && (visible.has(i.label) || i.later));
+  const operationsGroup = nav.find((g) => g.id === "operations");
+  const items = (operationsGroup?.items ?? []).filter((i) => i.href !== "/operations");
 
   return (
     <div className="mx-auto max-w-5xl">
-      <PageHeader title="Operation Admin" description="All day-to-day accounting operations in one place." />
+      <PageHeader title={operationsGroup?.items.find((i) => i.href === "/operations")?.label ?? "Operation Admin"} description="All day-to-day accounting operations in one place." />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {items.map((item) => {
           const Icon = item.icon;
@@ -27,11 +27,11 @@ export default function OperationsPage() {
             </>
           );
           return item.href ? (
-            <Link key={item.label} href={item.href} className="card flex items-center gap-3 p-4 hover:border-brand-600">
+            <Link key={item.key} href={item.href} className="card flex items-center gap-3 p-4 hover:border-brand-600">
               {body}
             </Link>
           ) : (
-            <div key={item.label} className="card flex items-center gap-3 p-4 opacity-60">
+            <div key={item.key} className="card flex items-center gap-3 p-4 opacity-60">
               {body}
             </div>
           );

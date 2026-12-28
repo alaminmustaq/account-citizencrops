@@ -8,6 +8,14 @@ export function useAccounts() {
   return useQuery({ queryKey: ["accounts"], queryFn: () => api<{ data: Account[] }>("/accounts").then((r) => r.data) });
 }
 
+export function useAllAccounts(enabled = true) {
+  return useQuery({
+    queryKey: ["accounts", "all"],
+    queryFn: () => api<{ data: Account[] }>("/accounts", { query: { office_id: "all" } }).then((r) => r.data),
+    enabled,
+  });
+}
+
 export function useFiscalYears() {
   return useQuery({ queryKey: ["fiscal-years"], queryFn: () => api<{ data: FiscalYear[] }>("/fiscal-years").then((r) => r.data) });
 }
